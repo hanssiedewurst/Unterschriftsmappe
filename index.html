@@ -658,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 41</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 42</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4255,7 +4255,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         h += '<tr><td>' + esc(x.pp.stmt.no || x.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(x.pp.stmt.date || x.pp.date)) + '</span></td>' +
           '<td>' + esc(x.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(x.l.invDate)) + '</span></td><td class="num">' + eur(x.l.amount) + '</td><td class="num">' + eur(x.l.prov) + '</td>' +
           '<td class="wrap">' + (x.l.matched ? x.l.contracts.map(function (k) { return '<button type="button" class="linkish" data-go="contract:' + esc(k) + '">' + esc(label(k)) + '</button>'; }).join(', ') +
-            (x.l.ambiguous ? ' <span class="pill wait">mehrdeutig, bitte prüfen</span>' : '') : '<span class="pill warn">nicht zugeordnet</span>') + '</td></tr>';
+            (x.l.ambiguous ? ' <span class="pill wait">mehrdeutig, bitte prüfen</span>' : '') + (x.l.partial ? ' <span class="pill">in Teilen bezahlt</span>' : '') : '<span class="pill warn">nicht zugeordnet</span>') + '</td></tr>';
       });
       h += '</tbody><tfoot><tr><td colspan="3">Erhalten</td><td class="num">' + eur(round2(sl.reduce(function (a, x) { return a + x.l.prov; }, 0))) + '</td><td></td></tr></tfoot></table></div></div>';
     }
@@ -4519,6 +4519,52 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
       if (matchLines(last, xs.map(function (x) { return x.l; }), true)) n += xs.length;
     });
+    n += matchPartialLines(sts);
+    return n;
+  }
+  /* commission paid in pieces over several statements (e.g. 2.373,14 € in April, 2 × 324,50 € in May):
+     per customer, look for a set of open lines that adds up to the payout of one of his contracts */
+  function subsetFor(lines, target) {
+    var best = null, nodes = 0, n = lines.length, suf = new Array(n + 1).fill(0);
+    for (var i = n - 1; i >= 0; i--) suf[i] = suf[i + 1] + lines[i].l.prov;
+    (function dfs(i, sum, pick) {
+      if (best || ++nodes > 200000) return;
+      if (pick.length && Math.abs(sum - target) <= PAY_TOL) { best = pick.slice(); return; }
+      for (var j = i; j < n; j++) {
+        if (sum + suf[j] < target - PAY_TOL) return;
+        var v = sum + lines[j].l.prov;
+        if (v > target + PAY_TOL) continue;
+        pick.push(lines[j]); dfs(j + 1, v, pick); pick.pop();
+      }
+    })(0, 0, []);
+    return best;
+  }
+  function matchPartialLines(sts) {
+    var n = 0, by = {};
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo && l.prov > 0) (by[l.custNo] = by[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    Object.keys(by).forEach(function (no) {
+      var rest = by[no].sort(function (a, b) { return String(a.l.invDate || a.pp.date).localeCompare(String(b.l.invDate || b.pp.date)); });
+      if (rest.length > 24) return;
+      B.contracts.filter(function (c) { return c.custNo === no; }).map(function (c) { return { c: c, k: calc(c) }; })
+        .filter(function (x) { return hasProv(x.k) && x.k.payout !== null && x.k.payout > PAY_TOL && !x.k.m.paymentId; })
+        .sort(function (a, b) { return a.c.signed - b.c.signed; })
+        .forEach(function (x) {
+          if (!rest.length) return;
+          var sub = subsetFor(rest, x.k.payout);
+          if (!sub) return;
+          var pay = sub.reduce(function (a, y) { return String(y.pp.month) > String(a.month) ? y.pp : a; }, sub[0].pp);
+          var m = meta(x.c), when = new Date((pay.date || isoToday()) + 'T12:00:00').getTime();
+          if (m.billed) { pay.linkedSet = pay.linkedSet || []; pay.linkedSet.push(x.c.key); }
+          else {
+            if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
+            m.billed = true; m.billedAt = when;
+          }
+          m.paymentId = pay.id; pay.contracts.push(x.c.key);
+          sub.forEach(function (y) { y.l.matched = true; y.l.contracts = [x.c.key]; y.l.partial = sub.length > 1; });
+          rest = rest.filter(function (y) { return sub.indexOf(y) < 0; });
+          n += sub.length;
+        });
+    });
     return n;
   }
   function runRematch() {
@@ -4595,7 +4641,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!c.custNo) return null;
     var first = null;
     stmtLinesFor(c.custNo).forEach(function (x) {
-      if (x.l.matched && (x.l.contracts || []).indexOf(c.key) < 0) return; // belongs to another contract
+      if (!x.l.matched || (x.l.contracts || []).indexOf(c.key) < 0) return; // only lines paid for this contract
       var d = x.l.invDate || x.pp.stmt.date || x.pp.date;
       if (d && (!first || d < first.d)) first = { d: d, no: x.pp.stmt.no || x.pp.stmt.file, inv: x.l.invoice };
     });
