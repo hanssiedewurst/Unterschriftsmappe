@@ -362,6 +362,9 @@ body.shelf-on .shelf {
 .biz .h2 { margin: 8px 0 0; font-size: 17px; }
 .biz .sub { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
 .biz-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.otheredit { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.otheredit .txt { max-width: 170px; padding: 4px 8px; }
+.linkish.small { font-size: 12.5px; }
 .pnav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; border-bottom: 1px solid var(--line); margin: -4px 0 2px; }
 .pnav .tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 10px 8px; margin-bottom: -1px; color: var(--muted); font: 500 14.5px/1.2 var(--f-sans); cursor: pointer; touch-action: manipulation; white-space: nowrap; }
 .pnav .tab:hover { color: var(--ink); }
@@ -658,7 +661,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 42</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 43</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4255,9 +4258,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         h += '<tr><td>' + esc(x.pp.stmt.no || x.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(x.pp.stmt.date || x.pp.date)) + '</span></td>' +
           '<td>' + esc(x.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(x.l.invDate)) + '</span></td><td class="num">' + eur(x.l.amount) + '</td><td class="num">' + eur(x.l.prov) + '</td>' +
           '<td class="wrap">' + (x.l.matched ? x.l.contracts.map(function (k) { return '<button type="button" class="linkish" data-go="contract:' + esc(k) + '">' + esc(label(k)) + '</button>'; }).join(', ') +
-            (x.l.ambiguous ? ' <span class="pill wait">mehrdeutig, bitte prüfen</span>' : '') + (x.l.partial ? ' <span class="pill">in Teilen bezahlt</span>' : '') : '<span class="pill warn">nicht zugeordnet</span>') + '</td></tr>';
+            (x.l.ambiguous ? ' <span class="pill wait">mehrdeutig, bitte prüfen</span>' : '') + (x.l.partial ? ' <span class="pill">in Teilen bezahlt</span>' : '') : otherCell(x.pp, x.l)) + '</td></tr>';
       });
-      h += '</tbody><tfoot><tr><td colspan="3">Erhalten</td><td class="num">' + eur(round2(sl.reduce(function (a, x) { return a + x.l.prov; }, 0))) + '</td><td></td></tr></tfoot></table></div></div>';
+      var othSum = round2(sl.reduce(function (a, x) { return a + (x.l.other ? x.l.prov : 0); }, 0));
+      h += '</tbody><tfoot><tr><td colspan="3">Erhalten</td><td class="num">' + eur(round2(sl.reduce(function (a, x) { return a + x.l.prov; }, 0))) + '</td><td>' + (othSum ? '<span class="muted small">davon Sonstige ' + eur(othSum) + '</span>' : '') + '</td></tr></tfoot></table></div></div>';
     }
     return h;
   }
@@ -4439,7 +4443,38 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     try { await kvSet(ck, st); } catch (e) {}
     return st;
   }
-  function statements() { return (B.data && B.data.payments || []).filter(function (pp) { return pp.stmt; }); }
+  function statements() {
+    var out = (B.data && B.data.payments || []).filter(function (pp) { return pp.stmt; });
+    out.forEach(markOthers);
+    return out;
+  }
+  /* statement lines that belong to no contract (e.g. old database commission) can be booked as "Sonstige" */
+  function lineKey(pp, l) { return [pp.stmt.no || pp.stmt.file, l.invoice, l.custNo, round2(l.prov || 0)].join('|'); }
+  function otherMap() { B.data.settings = B.data.settings || {}; return (B.data.settings.otherLines = B.data.settings.otherLines || {}); }
+  function markOthers(pp) {
+    var map = (B.data && B.data.settings && B.data.settings.otherLines) || {};
+    pp.stmt.lines.forEach(function (l) { var v = map[lineKey(pp, l)]; if (v && !l.matched) l.other = v; else delete l.other; });
+  }
+  function findLine(ppId, idx) {
+    var pp = (B.data.payments || []).find(function (x) { return x.id === ppId; });
+    return pp && pp.stmt && pp.stmt.lines[idx] ? { pp: pp, l: pp.stmt.lines[idx] } : null;
+  }
+  function otherLabels() {
+    var map = otherMap(), seen = {};
+    Object.keys(map).forEach(function (k) { seen[map[k]] = 1; });
+    return Object.keys(seen).concat(['Sonstige', 'Datenbanken']).filter(function (v, i, a) { return a.indexOf(v) === i; });
+  }
+  function otherCell(pp, l) {
+    var idx = pp.stmt.lines.indexOf(l), k = pp.id + ':' + idx;
+    if (l.other) return '<span class="pill">Sonstige: ' + esc(l.other) + '</span> <button type="button" class="linkish small" data-act="otherundo" data-pp="' + esc(pp.id) + '" data-i="' + idx + '">zurücknehmen</button>';
+    if (B.otherEdit === k) {
+      return '<span class="otheredit"><input class="txt" id="otherLabel" list="otherList" value="' + esc(B.otherLast || 'Sonstige') + '" aria-label="Art der Provision">' +
+        '<datalist id="otherList">' + otherLabels().map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' +
+        '<button type="button" class="btn small primary" data-act="othersave" data-pp="' + esc(pp.id) + '" data-i="' + idx + '">Ausbuchen</button>' +
+        '<button type="button" class="btn small quiet" data-act="othercancel">Abbrechen</button></span>';
+    }
+    return '<span class="pill warn">nicht zugeordnet</span> <button type="button" class="linkish small" data-act="otheredit" data-pp="' + esc(pp.id) + '" data-i="' + idx + '">als Sonstige ausbuchen</button>';
+  }
   /* books one statement as a payment: per customer number, the sum of its lines is matched against
      that customer's open contracts (known payout, or provision × 0,6–1,2 when the factor is still open) */
   function bookStatement(st, f) {
@@ -4451,7 +4486,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
                 stmt: { no: st.no, until: st.until, date: st.date, file: f.name, path: f.path || '', key: stmtKey(f), sumOk: st.sumOk, lines: clone(st.lines) } };
     pay.stmt.lines.forEach(function (l) { l.matched = false; l.contracts = []; });
     B.data.payments.push(pay);
-    matchLines(pay, pay.stmt.lines);
+    markOthers(pay);
+    var byNo = groupByCust(pay.stmt.lines);
+    Object.keys(byNo).forEach(function (no) { matchLines(pay, byNo[no]); });
     return pay;
   }
   // matches statement lines of one customer (summed) against his open contracts and books them on the payment
@@ -4485,7 +4522,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function groupByCust(ls) {
     var by = {};
-    ls.forEach(function (l) { if (!l.matched && l.custNo) (by[l.custNo] = by[l.custNo] || []).push(l); });
+    ls.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (by[l.custNo] = by[l.custNo] || []).push(l); });
     return by;
   }
   /* lines that found no contract when the statement was read are tried again whenever something changes
@@ -4499,7 +4536,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no])) n += by[no].length; });
     });
     var all = {};
-    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo) (all[l.custNo] = all[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (all[l.custNo] = all[l.custNo] || []).push({ l: l, pp: pp }); }); });
     Object.keys(all).forEach(function (no) {
       var xs = all[no];
       if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
@@ -4512,7 +4549,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no], true)) n += by[no].length; });
     });
     var all2 = {};
-    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo) (all2[l.custNo] = all2[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (all2[l.custNo] = all2[l.custNo] || []).push({ l: l, pp: pp }); }); });
     Object.keys(all2).forEach(function (no) {
       var xs = all2[no];
       if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
@@ -4669,7 +4706,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     statements().forEach(function (pp) {
       pp.stmt.lines.forEach(function (l) {
         var g = byNo.get(l.custNo);
-        if (g) g.pays.push({ month: payMonth(pp), prov: l.prov || 0, stmtNo: pp.stmt.no || pp.stmt.file, matched: l.matched });
+        if (g && !l.other) g.pays.push({ month: payMonth(pp), prov: l.prov || 0, stmtNo: pp.stmt.no || pp.stmt.file, matched: l.matched });
       });
     });
     var out = [];
@@ -4746,7 +4783,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var sum = function (fn) { return round2(list.reduce(function (a, x) { return a + (fn(x) || 0); }, 0)); };
     var withF = list.filter(function (x) { return x.k.payout !== null; });
     var unmatched = [];
-    statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched) unmatched.push({ l: l, pp: pp }); }); });
+    statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other) unmatched.push({ l: l, pp: pp }); }); });
     var h = provNav('open');
     h += '<div class="biz-top"><div><h1>Offene Provisionen</h1><p class="sub">Verträge ohne Zahlung, unterschrieben ab dem gewählten Datum. ' +
       (F.provDir ? 'Neue Provisionsabrechnungen im Ordner „' + esc(F.provDir.name) + '“ werden automatisch zugeordnet.' : 'Wähle den Ordner mit den Provisionsabrechnungen, dann werden Zahlungen automatisch zugeordnet.') + '</p></div>' +
@@ -4774,16 +4811,36 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       h += '</tbody><tfoot><tr><td colspan="3">Summe</td><td class="num">' + eur(sum(function (x) { return x.k.prov; })) + '</td><td></td><td class="num">' + eur(sum(function (x) { return x.k.payout; })) + '</td><td colspan="3"></td></tr></tfoot></table></div></div>';
     }
     if (unmatched.length) {
-      h += '<h2 class="h2">Zahlungen ohne Zuordnung</h2><p class="sub">Positionen aus Provisionsabrechnungen, zu denen kein passender offener Vertrag gefunden wurde, z. B. Kunden ohne Vertrag in der App, Teilzahlungen oder laufende Provisionen. Hake den Vertrag beim Kunden von Hand als abgerechnet ab, wenn die Zahlung dazugehört.</p>';
-      h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Abrechnung</th><th>Kunde</th><th>Rechnung</th><th class="num">Betrag</th><th class="num">Provision</th></tr></thead><tbody>';
+      h += '<h2 class="h2">Zahlungen ohne Zuordnung</h2><p class="sub">Positionen aus Provisionsabrechnungen, zu denen kein passender offener Vertrag gefunden wurde, z. B. Kunden ohne Vertrag in der App, Teilzahlungen oder laufende Provisionen. Hake den Vertrag beim Kunden von Hand als abgerechnet ab, wenn die Zahlung dazugehört. Gehört eine Zahlung zu keinem Vertrag (z. B. alte Provision für Datenbanken), buche sie als <strong>Sonstige</strong> aus.</p>';
+      h += '<div class="panel pad-in"><div class="bulkrow"><span class="muted">Alle ohne Zuordnung mit Abrechnung bis</span><label class="sr" for="otherUntil">Datum</label><input id="otherUntil" class="txt" type="date" value="' + esc(B.otherUntil || '') + '">' +
+        '<span class="muted">als</span><label class="sr" for="otherBulkLabel">Art</label><input id="otherBulkLabel" class="txt" list="otherList2" value="' + esc(B.otherLast || 'Sonstige') + '" style="max-width:180px">' +
+        '<datalist id="otherList2">' + otherLabels().map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' +
+        '<button type="button" class="btn small" data-act="otherbulk">ausbuchen</button></div></div>';
+      h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Abrechnung</th><th>Kunde</th><th>Rechnung</th><th class="num">Betrag</th><th class="num">Provision</th><th></th></tr></thead><tbody>';
       unmatched.forEach(function (u) {
         var g = B.contracts.find(function (c) { return c.custNo === u.l.custNo; });
         h += '<tr><td>' + esc(u.pp.stmt.no || u.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(u.pp.stmt.date || u.pp.date)) + '</span></td>' +
           '<td class="wrap">' + (g ? '<button type="button" class="linkish" data-go="customer:' + esc(g.custKey) + '">' + esc(g.custLabel || u.l.name) + '</button>' : esc(u.l.name) + ' <span class="pill">kein Vertrag in der App</span>') +
           '<br><span class="muted small">KD ' + esc(u.l.custNo) + '</span></td><td>' + esc(u.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(u.l.invDate)) + '</span></td>' +
-          '<td class="num">' + eur(u.l.amount) + '</td><td class="num">' + eur(u.l.prov) + '</td></tr>';
+          '<td class="num">' + eur(u.l.amount) + '</td><td class="num">' + eur(u.l.prov) + '</td><td class="wrap">' + otherCell(u.pp, u.l).replace(/<span class="pill warn">nicht zugeordnet<\/span> /, '') + '</td></tr>';
       });
-      h += '</tbody><tfoot><tr><td colspan="4">Summe ohne Zuordnung</td><td class="num">' + eur(round2(unmatched.reduce(function (a, u) { return a + u.l.prov; }, 0))) + '</td></tr></tfoot></table></div></div>';
+      h += '</tbody><tfoot><tr><td colspan="4">Summe ohne Zuordnung</td><td class="num">' + eur(round2(unmatched.reduce(function (a, u) { return a + u.l.prov; }, 0))) + '</td><td></td></tr></tfoot></table></div></div>';
+    }
+    var others = [];
+    statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (l.other) others.push({ l: l, pp: pp }); }); });
+    if (others.length) {
+      var byLabel = {};
+      others.forEach(function (o) { byLabel[o.l.other] = round2((byLabel[o.l.other] || 0) + o.l.prov); });
+      h += '<p class="sub">Als Sonstige ausgebucht: ' + others.length + (others.length === 1 ? ' Position' : ' Positionen') + ', ' +
+        Object.keys(byLabel).map(function (k) { return esc(k) + ' ' + eur(byLabel[k]); }).join(' · ') +
+        ' <button type="button" class="linkish" data-act="othershow">' + (B.otherShow ? 'ausblenden' : 'anzeigen') + '</button></p>';
+      if (B.otherShow) {
+        h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Abrechnung</th><th>Kunde</th><th>Rechnung</th><th class="num">Provision</th><th></th></tr></thead><tbody>' +
+          others.map(function (o) {
+            return '<tr><td>' + esc(o.pp.stmt.no || o.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(o.pp.stmt.date || o.pp.date)) + '</span></td><td class="wrap">' + esc(o.l.name) + '<br><span class="muted small">KD ' + esc(o.l.custNo) + '</span></td>' +
+              '<td>' + esc(o.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(o.l.invDate)) + '</span></td><td class="num">' + eur(o.l.prov) + '</td><td>' + otherCell(o.pp, o.l) + '</td></tr>';
+          }).join('') + '</tbody></table></div></div>';
+      }
     }
     return h;
   }
@@ -4831,7 +4888,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         var c = B.contracts.find(function (x) { return x.key === key; });
         return c ? '<button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button> <span class="muted">' + esc(c.custLabel || c.custName || '') + '</span>' : '<span class="muted">' + esc(key.replace(/^[AF]:/, '')) + '</span>';
       });
-      var st = pp.stmt, open = st ? st.lines.filter(function (l) { return !l.matched; }).length : 0;
+      var st = pp.stmt, open = st ? st.lines.filter(function (l) { return !l.matched && !l.other; }).length : 0;
       h += '<tr><td>' + esc(monthLabel(payMonth(pp))) + '</td><td class="num">' + eur(pp.amount) + '</td><td class="wrap">' + (names.length ? names.join('<br>') : '<span class="pill warn">nicht zugeordnet</span>') +
         (st && open ? '<br><span class="pill warn">' + open + ' von ' + st.lines.length + ' Positionen ohne Zuordnung</span>' : '') + '</td>' +
         '<td class="wrap">' + esc(pp.note || '') + (st ? '<br><span class="muted small">' + esc(st.file) + (st.sumOk === false ? ' · Summe passt nicht zu den Zeilen' : '') + '</span>' : '') + '</td>' +
@@ -4889,6 +4946,33 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (act === 'resetsigned') delete ms.signedAt; else ms.signedAt = new Date(b.dataset.v + 'T12:00:00').getTime();
       applyManualNumbers(); saveData(); renderBiz(); renderCustomers();
       toast('Unterschriftsdatum: ' + fmtDate(cs.signed) + '.'); return;
+    }
+    if (act === 'otheredit') { B.otherEdit = b.dataset.pp + ':' + b.dataset.i; renderBiz(); var oi = $('#otherLabel'); if (oi) { oi.focus(); oi.select(); } return; }
+    if (act === 'othercancel') { B.otherEdit = null; renderBiz(); return; }
+    if (act === 'othershow') { B.otherShow = !B.otherShow; renderBiz(); return; }
+    if (act === 'othersave' || act === 'otherundo') {
+      var fl = findLine(b.dataset.pp, Number(b.dataset.i)); if (!fl) return;
+      var om = otherMap(), lk = lineKey(fl.pp, fl.l);
+      if (act === 'othersave') {
+        var lab = (($('#otherLabel') || {}).value || '').trim() || 'Sonstige';
+        om[lk] = lab; B.otherLast = lab;
+        toast(eur(fl.l.prov) + ' als „' + lab + '“ ausgebucht.');
+      } else { delete om[lk]; toast('Wieder offen: ' + eur(fl.l.prov) + '.'); }
+      B.otherEdit = null; markOthers(fl.pp); saveData(); renderBiz(); renderCustomers(); return;
+    }
+    if (act === 'otherbulk') {
+      var until = ($('#otherUntil') || {}).value, lab2 = (($('#otherBulkLabel') || {}).value || '').trim() || 'Sonstige';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '')) { toast('Bitte zuerst ein Datum wählen.'); return; }
+      B.otherUntil = until; B.otherLast = lab2;
+      var om2 = otherMap(), cnt = 0, tot = 0;
+      statements().forEach(function (pp) {
+        if (String(pp.stmt.date || pp.date || '') > until) return;
+        pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other) { om2[lineKey(pp, l)] = lab2; cnt++; tot += l.prov || 0; } });
+        markOthers(pp);
+      });
+      saveData(); renderBiz(); renderCustomers();
+      toast(cnt ? cnt + (cnt === 1 ? ' Position' : ' Positionen') + ' (' + eur(round2(tot)) + ') als „' + lab2 + '“ ausgebucht.' : 'Bis zu diesem Datum gibt es keine Zahlungen ohne Zuordnung.', { ms: 6000 });
+      return;
     }
     if (act === 'nav') { var nv = b.dataset.v; if (nv === 'modules') modState(); openBiz({ kind: nv }); return; }
     if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
@@ -5109,6 +5193,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (e.target.id === 'linkSearch') { B.linkQ = e.target.value; renderLinkList(); }
   });
   bizEl.addEventListener('keydown', function (e) {
+    if (e.target.id === 'otherLabel' && e.key === 'Enter') { e.preventDefault(); var os = bizEl.querySelector('[data-act="othersave"]'); if (os) os.click(); return; }
+    if (e.target.id === 'otherLabel' && e.key === 'Escape') { B.otherEdit = null; renderBiz(); return; }
     if ((e.target.id === 'payAmount' || e.target.id === 'payNote') && e.key === 'Enter') { e.preventDefault(); var ps = bizEl.querySelector('[data-act="paysearch"]'); if (ps) ps.click(); }
     if (e.target.id === 'custNoInput' && e.key === 'Enter') { e.preventDefault(); var sb = bizEl.querySelector('[data-act="saveno"]'); if (sb) sb.click(); }
     if (e.target.id === 'custNoInput' && e.key === 'Escape' && B.editNo) { B.editNo = null; renderBiz(); }
