@@ -211,6 +211,12 @@ body.placing .page { outline: 2px dashed var(--accent); outline-offset: 5px; }
 }
 .ztools button[data-a="del"] { color: var(--danger); }
 
+@media (pointer: coarse) {
+  .org-btns .btn, .ztools button { min-height: 44px; }
+  #nextBtn:not([hidden]) { min-height: 44px; display: inline-flex; align-items: center; }
+  .thint::after { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+}
+
 /* Fields */
 .field {
   position: absolute; pointer-events: auto; color: var(--paper-ink);
@@ -781,7 +787,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       <p class="sf-mrr" id="sfMrr"></p>
       <p class="sf-sum" id="sfSum"></p>
       <div class="fd-inline"><button class="btn" type="button" id="sfCopy">Daten kopieren</button><button class="btn" type="button" id="sfSend">An Salesforce senden</button></div>
-      <div class="fd-inline" id="sfCfg" hidden><input id="sfAddr" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="E-Mail-an-Salesforce-Adresse"><button class="btn" type="button" id="sfSave">Speichern</button></div>
+      <div class="fd-inline" id="sfCfg" hidden><input id="sfAddr" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="E-Mail-an-Salesforce-Adresse"><button class="btn" type="button" id="sfSave">Adresse merken</button></div>
       <p class="muted-note"><span id="sfNote">Schickt das PDF mit den Daten an deine „E-Mail an Salesforce“-Adresse.</span> <button class="linkbtn" type="button" id="sfEdit">Adresse ändern</button></p>
     </div>
     <div class="ready-btns">
@@ -893,7 +899,70 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
   }
 
-  function resetAll() {
+  /* ---------- unfinished contract kept on the device (iPad may reload the app when switching apps) ---------- */
+  var DRAFT_KEY = 'draft:v1';
+  function draftSig() {
+    return JSON.stringify([S.pages.map(function (p) { return p.id; }), S.zones.map(function (z) { return [z.id, !!z.sig, z.x, z.y, z.w, z.h]; }),
+      S.fields.map(function (f) { return [f.id, f.value, f.checked, f.x, f.y, f.w]; }), S.edits.map(function (e) { return [e.id, e.value, e.align]; })]);
+  }
+  function plainCopy(a) {
+    return JSON.parse(JSON.stringify(a, function (k, v) {
+      if (k === 'el' || (k && k.charAt(0) === '_')) return undefined;
+      if (v && typeof v === 'object' && v.nodeType) return undefined;
+      return v;
+    }));
+  }
+  async function saveDraft() {
+    if (S.isSample || !S.docs.length || !S.unsaved || S.restoring) return;
+    var sig = draftSig(); if (sig === S.draftSig) return;
+    S.draftSig = sig;
+    var used = docsInUse();
+    await kvSet(DRAFT_KEY, { at: Date.now(), title: used.map(function (d) { return d.name; }).join(' + '),
+      signed: S.zones.filter(function (z) { return z.sig; }).length, spots: S.zones.length,
+      docs: used.map(function (d) { return { id: d.id, name: d.name, bytes: d.bytes }; }),
+      pages: S.pages.map(function (p) { return { id: p.id, docId: p.docId, index: p.index }; }),
+      zones: plainCopy(S.zones), fields: plainCopy(S.fields), edits: plainCopy(S.edits) });
+  }
+  function clearDraft() { S.draftSig = null; kvSet(DRAFT_KEY, null).catch(function () {}); }
+  async function restoreDraft(d) {
+    S.restoring = true; busy(true, 'Vertrag wird wiederhergestellt …');
+    try {
+      resetAll(true);
+      var docMap = {}, pageMap = {};
+      for (var i = 0; i < d.docs.length; i++) {
+        var before = S.pages.length;
+        await addDoc(d.docs[i].name, d.docs[i].bytes);
+        docMap[d.docs[i].id] = S.docs[S.docs.length - 1].id;
+        S.pages.slice(before).forEach(function (p) { pageMap[d.docs[i].id + ':' + p.index] = p; });
+      }
+      var byOld = {};
+      d.pages.forEach(function (op) { byOld[op.id] = pageMap[op.docId + ':' + op.index]; });
+      S.pages = d.pages.map(function (op) { return byOld[op.id]; }).filter(Boolean);
+      var remap = function (list, pre) {
+        return (list || []).map(function (x) {
+          var np = byOld[x.pageId]; if (!np) return null;
+          x.pageId = np.id; if (x.docId) x.docId = np.docId; x.id = nid(pre); return x;
+        }).filter(Boolean);
+      };
+      S.zones = remap(d.zones, 'z'); S.fields = remap(d.fields, 'f'); S.edits = remap(d.edits, 't');
+      S.unsaved = true; S.draftSig = null;
+    } finally { S.restoring = false; busy(false); }
+    rebuild();
+    toast('Wiederhergestellt: ' + d.title + '. Bitte vor dem Speichern kurz prüfen.', { ms: 6000 });
+  }
+  async function offerDraft() {
+    var d; try { d = await kvGet(DRAFT_KEY); } catch (e) { return; }
+    if (!d || !d.docs || !d.docs.length) return;
+    if (Date.now() - d.at > 24 * 3600e3) { clearDraft(); return; }
+    var when = new Date(d.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    toast('Unfertiger Vertrag von ' + when + ' (' + d.title + (d.spots ? ', ' + d.signed + ' von ' + d.spots + ' unterschrieben' : '') + ').',
+      { actionLabel: 'Wiederherstellen', action: function () { restoreDraft(d).catch(function (e) { console.warn(e); toast('Wiederherstellen hat nicht geklappt.'); }); }, ms: 30000 });
+  }
+  setInterval(function () { if (document.visibilityState === 'visible') saveDraft().catch(function () {}); }, 3000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') saveDraft().catch(function () {}); });
+
+  function resetAll(keepDraft) {
+    if (!keepDraft) clearDraft();
     S.pages.forEach(function (p) { if (p.task) { try { p.task.cancel(); } catch (e) {} } });
     S.docs.forEach(function (d) { try { d.pdf.destroy(); } catch (e) {} });
     S.docs = []; S.pages = []; S.zones = []; S.fields = []; S.edits = []; S.selected = null; S.isSample = false; S.unsaved = false;
@@ -1061,7 +1130,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   async function loadSample() {
     busy(true, 'Beispiel wird vorbereitet …');
     try {
-      resetAll();
+      resetAll(true);
       var bytes = await makeSample();
       await addDoc('Beispielvertrag.pdf', bytes);
       S.isSample = true;
@@ -2604,7 +2673,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         ready.sf = sfSummary(parsed, Date.now());
         $('#sfMrr').innerHTML = 'MRR <strong>' + esc(eurDe(ready.sf.mrr)) + '</strong>' + (parsed.term ? ' · ' + esc(parsed.term) : '');
         $('#sfSum').textContent = ready.sf.text;
-        $('#sfCfg').hidden = !!sfMail(); $('#sfAddr').value = sfMail();
+        $('#sfCfg').hidden = !!sfMail(); $('#sfEdit').hidden = !sfMail(); $('#sfAddr').value = sfMail();
         $('#readySf').hidden = false;
       }).catch(function (e) { console.warn('Zusammenfassung nicht möglich', e); });
     }
@@ -2619,24 +2688,28 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   $('#readyGo').addEventListener('click', function () {
     if (ready.share) {
       navigator.share({ files: [ready.file] })
-        .then(function () { if (!ready.signed) readyEl.hidden = true; toast('PDF übergeben.'); })
+        .then(function () { markDelivered(); if (!ready.signed) readyEl.hidden = true; toast('PDF übergeben.'); })
         .catch(function (e) {
           if (e && e.name === 'AbortError') return;
-          downloadBlob(ready.blob, ready.name); readyEl.hidden = true;
+          downloadBlob(ready.blob, ready.name); readyEl.hidden = true; markDelivered();
           toast('Download gestartet: ' + ready.name, { ms: 4500 });
         });
     } else {
-      downloadBlob(ready.blob, ready.name); readyEl.hidden = true;
+      downloadBlob(ready.blob, ready.name); readyEl.hidden = true; markDelivered();
       toast('Download gestartet: ' + ready.name, { ms: 4500 });
     }
   });
-  $('#readyClose').addEventListener('click', function () { readyEl.hidden = true; });
+  $('#readyClose').addEventListener('click', function () {
+    readyEl.hidden = true;
+    if (S.unsaved && S.zones.some(function (z) { return z.sig; })) toast('Das unterschriebene PDF ist noch nicht gesichert. Zum Sichern noch einmal auf „Speichern“ tippen.', { ms: 6000 });
+  });
+  function markDelivered() { S.unsaved = false; clearDraft(); }
   $('#sfCopy').addEventListener('click', function () { if (ready.sf) copyText(ready.sf.text, 'Vertragsdaten kopiert.'); });
-  $('#sfEdit').addEventListener('click', function () { $('#sfCfg').hidden = false; $('#sfAddr').value = sfMail(); $('#sfAddr').focus(); });
+  $('#sfEdit').addEventListener('click', function () { $('#sfCfg').hidden = false; $('#sfEdit').hidden = true; $('#sfAddr').value = sfMail(); $('#sfAddr').focus(); });
   $('#sfSave').addEventListener('click', function () {
     var v = $('#sfAddr').value.trim();
     if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { toast('Bitte eine gültige Adresse eingeben.'); return; }
-    sfMail(v); $('#sfCfg').hidden = !!v; toast(v ? 'Salesforce-Adresse gespeichert.' : 'Salesforce-Adresse entfernt.');
+    sfMail(v); $('#sfCfg').hidden = !!v; $('#sfEdit').hidden = !v; toast(v ? 'Salesforce-Adresse gespeichert.' : 'Salesforce-Adresse entfernt.');
   });
   $('#sfSend').addEventListener('click', function () {
     if (!ready.sf) return;
@@ -2645,7 +2718,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var subj = 'Vertrag unterschrieben – ' + (ready.sf.rows.filter(function (r) { return r[0] === 'Kunde'; })[0] || ['', docKey()])[1];
     if (ready.share) {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(to).catch(function () {});
-      navigator.share({ files: [ready.file], title: subj, text: ready.sf.text })
+      navigator.share({ files: [ready.file], title: subj, text: ready.sf.text }).then(function (r) { markDelivered(); return r; })
         .then(function () { toast('An Salesforce übergeben. Adresse war in der Zwischenablage.', { ms: 6000 }); })
         .catch(function (e) { if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt (' + e.message + ').'); });
     } else {
@@ -2660,7 +2733,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (mail) { var k = docKey(); if (k) mailStore(k, mail); }
     if (ready.share) {
       if (mail && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(mail).catch(function () {});
-      navigator.share({ files: [ready.file], title: txt.subject, text: txt.body })
+      navigator.share({ files: [ready.file], title: txt.subject, text: txt.body }).then(function (r) { markDelivered(); return r; })
         .then(function () { toast(mail ? 'Kopie übergeben. Adresse war in der Zwischenablage: ' + mail : 'Kopie übergeben.', { ms: 6000 }); })
         .catch(function (e) { if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt (' + e.message + ').'); });
     } else {
@@ -2690,7 +2763,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         var target = !signedNow && S.edits.length ? F.inDir : F.outDir;
         if (!(await perm(target, true))) throw new Error('kein Zugriff auf den Ordner');
         var saved = await saveToFolder(bytes, name, target);
-        S.unsaved = false;
+        S.unsaved = false; clearDraft();
         if (signedNow && typeof deliver === 'function' && deliver.length >= 3) deliver(bytes, saved, { saved: target.name, signed: true });
         else toast('Gespeichert in „' + target.name + '“: ' + saved, { actionLabel: 'Zusätzlich teilen', action: function () { deliver(bytes, saved); }, ms: 8000 });
         refreshShelf();
@@ -2700,7 +2773,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         toast('Speichern im OneDrive-Ordner hat nicht geklappt (' + e.message + '). Die Datei wird stattdessen angeboten.', { ms: 7000 });
       }
     }
-    S.unsaved = false;
+    // stays "unsaved" until the PDF was really shared or downloaded (closing the dialog is not enough)
     await deliver(bytes, name, { signed: S.zones.some(function (z) { return z.sig; }) });
   }
 
@@ -5741,7 +5814,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   nextBtn.addEventListener('click', goNext);
   $('#sampleBtn').addEventListener('click', function () { loadSample(); });
   clearBtn.addEventListener('click', function () {
-    armConfirm(clearBtn, 'Wirklich leeren?', function () {
+    var signedOpen = S.unsaved && S.zones.some(function (z) { return z.sig; });
+    armConfirm(clearBtn, signedOpen ? 'Nicht gesichert! Trotzdem leeren?' : 'Wirklich leeren?', function () {
       setView('pages'); resetAll(); rebuild(); toast('Alle Dokumente geschlossen.');
     });
   });
@@ -5800,6 +5874,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     pdfjsLib.GlobalWorkerOptions.workerSrc = await workerUrl();
     await loadSample();
     await fsInit();
+    offerDraft();
   }
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
