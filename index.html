@@ -658,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 38</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 39</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -2969,8 +2969,25 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   // a customer name must look like a name, not like contract prose such as
   // "dem Kunden gemäß des Abovertrags", and never like our own companies
   var OWN_COMPANY = /taifun|hallo\s*petra|oneqrew/i;
+  // address lines: "Bachstraße 28", "Am Ring 3a", "Postfach 12 34" / "56068 Koblenz"
+  function isStreet(s) {
+    var t = String(s || '').trim();
+    if (/^postfach\b/i.test(t)) return true;
+    if (/(stra(ß|ss)e|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|hof|berg|feld|garten|park|zeile|anger)\s*\d{1,3}\s*[a-z]?(\s*[-–\/]\s*\d{1,3}\s*[a-z]?)?$/i.test(t)) return true;
+    return /^[A-ZÄÖÜ][\wäöüß.\- ]{2,40}\s\d{1,3}\s*[a-z]?(\s*[-–\/]\s*\d{1,3}\s*[a-z]?)?$/.test(t) && t.split(/\s+/).length <= 5;
+  }
+  function isPlz(s) { return /^(?:D-?\s?)?\d{5}\s+\S/.test(String(s || '').trim()); }
+  // weaker check for a line in an address block (a company may start lower-case or with "Die …")
+  function addrNameLike(s) {
+    var t = String(s || '').trim();
+    if (t.length < 2 || t.length > 90 || t.split(/\s+/).length > 10) return false;
+    if (OWN_COMPANY.test(t) || isStreet(t) || isPlz(t)) return false;
+    if (/gmbh\s*[|·•]|kunden\s*-?\s*nr|kd\.?-?\s*nr|angebot|datum\s*:?\s*\d|telefon|e-?mail|@/i.test(t)) return false;
+    return true;
+  }
   function nameLike(s) {
     var t = String(s || '').trim();
+    if (isStreet(t) || isPlz(t)) return false;
     if (t.length < 2 || t.length > 90 || t.split(/\s+/).length > 9) return false;
     if (OWN_COMPANY.test(t)) return false;
     if (/^[a-zäöüß]/.test(t)) return false;
@@ -3002,7 +3019,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         if (!r.offerDate && (m = /\bdatum\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{4})/i.exec(t))) r.offerDate = m[1];
         if (!r.offerDate2 && (m = /angebot\s+vom\s+(\d{1,2}\.\d{1,2}\.\d{4})/i.exec(t))) r.offerDate2 = m[1];
         if (!r.term && (m = /laufzeit[^\d]{0,30}?(\d+\s*monate)/i.exec(t))) r.term = m[1];
-        if (/^-?\s*und\s*-?$/i.test(t) && !r.customer.name && lines[i + 1] && nameLike(fixEnc(lines[i + 1].text))) {
+        if (/^-?\s*und\s*-?$/i.test(t) && !r.customer.name && lines[i + 1] &&
+            (nameLike(fixEnc(lines[i + 1].text)) || (addrNameLike(fixEnc(lines[i + 1].text)) &&
+              [2, 3, 4].some(function (d) { return lines[i + d] && (isStreet(lines[i + d].text) || isPlz(lines[i + d].text)); })))) {
           r.customer.name = fixEnc(lines[i + 1].text);
           for (var k = i + 2; k < Math.min(lines.length, i + 8); k++) {
             var a = lines[k].text;
@@ -3055,9 +3074,19 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var p1 = await pageLines(await pdf.getPage(1));
       var anchor = p1.findIndex(function (l) { return /angebot|datum/i.test(l.text); });
       if (anchor < 0) anchor = p1.length;
-      for (var j = 0; j < anchor; j++) {
+      // address window: the "PLZ Ort" line, the street above it, the name is the top line of the block
+      var q = -1;
+      for (var qi = 0; qi < anchor; qi++) { if (p1[qi].y > 560 && isPlz(fixEnc(p1[qi].text))) { q = qi; break; } }
+      var startJ = 0;
+      if (q > 0) {
+        var topY = p1[q].y + 95, blk = [];
+        for (var bi = 0; bi < q; bi++) { if (p1[bi].y <= topY && !/gmbh\s*[|·•]/i.test(p1[bi].text)) blk.push(bi); }
+        var nb = blk.find(function (bi) { return addrNameLike(fixEnc(p1[bi].text)) && !/^(z\.\s*hd|zu\s*h(än|a)nden|c\/o)\b/i.test(p1[bi].text.trim()); });
+        if (nb !== undefined) startJ = nb;
+      }
+      for (var j = startJ; j < anchor; j++) {
         var cand = fixEnc(p1[j].text);
-        if (p1[j].y > 600 && !/gmbh\s*\|/i.test(cand) && nameLike(cand)) {
+        if (p1[j].y > 600 && !/gmbh\s*[|·•]/i.test(cand) && (j === startJ && startJ > 0 ? addrNameLike(cand) : nameLike(cand))) {
           r.customer.name = cand;
           if (!r.customer.address.length) {
             // street and "PLZ Ort" directly below the name
@@ -3087,7 +3116,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* ---------- customers, contracts and commission (PC folder mode) ---------- */
   var DATA_FILE = '_Unterschriftenmappe-Daten.json';
-  var PARSER_VERSION = 10;
+  var PARSER_VERSION = 11;
   var DEFAULT_RULES = [
     { sec: 'monthly', match: 'Sonderaktion', type: 'none', value: 0 },
     { sec: 'monthly', match: 'App aktive Mitarbeiter', type: 'none', value: 0 },
