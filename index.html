@@ -650,7 +650,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 35</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 36</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3647,6 +3647,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else if (B.view.kind === 'modules') html = viewModules();
     else if (B.view.kind === 'files') html = viewFiles();
     else if (B.view.kind === 'open') html = viewOpen();
+    else if (B.view.kind === 'partial') html = viewPartial();
     else html = viewOverview();
     bizEl.innerHTML = html;
     renderLinkList();
@@ -3693,7 +3694,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<div class="biz-actions">' +
       '<label class="sr" for="yearSel">Jahr</label><select id="yearSel" class="sel">' + years.map(function (y) { return '<option value="' + y + '"' + (y === B.year ? ' selected' : '') + '>' + y + '</option>'; }).join('') +
         (years.length > 1 ? '<option value="0"' + (all ? ' selected' : '') + '>Alle Jahre</option>' : '') + '</select>' +
-      '<button type="button" class="btn primary" data-act="openview">Offene Provisionen</button><button type="button" class="btn" data-act="paynew">Zahlung eintragen</button><button type="button" class="btn" data-act="yearview">Jahresübersicht</button><button type="button" class="btn" data-act="modview">Module</button><button type="button" class="btn" data-act="rules">Regeln</button><button type="button" class="btn" data-act="csv">CSV</button></div></div>';
+      '<button type="button" class="btn primary" data-act="openview">Offene Provisionen</button>' + partialButton() + '<button type="button" class="btn" data-act="paynew">Zahlung eintragen</button><button type="button" class="btn" data-act="yearview">Jahresübersicht</button><button type="button" class="btn" data-act="modview">Module</button><button type="button" class="btn" data-act="rules">Regeln</button><button type="button" class="btn" data-act="csv">CSV</button></div></div>';
     var nd = !!B.noDisc, PV = function (x) { return nd ? x.k.listProv : x.k.prov; }, PO = function (x) { return nd ? x.k.listPayout : x.k.payout; };
     var loss = sum(inYear, function (x) { return x.k.discLoss; }), withDisc = inYear.filter(function (x) { return x.k.discLoss > 0.004; }).length;
     h += '<div class="tiles">' +
@@ -4106,6 +4107,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         '<td>' + check(x.c, x.k.m, 'installed', 'Installiert') + '</td><td>' + check(x.c, x.k.m, 'billed', 'Abgerechnet') + '</td></tr>';
     });
     h += '</tbody></table></div></div>';
+    var pr = partialFor(g.no);
+    if (pr) {
+      h += '<div class="panel pad-in ' + (pr.state === 'alert' ? 'warnbox' : '') + '"><p><strong>Teilzahlung:</strong> erhalten ' + eur(pr.ist) + ' von erwartet ' + eur(pr.soll) + ', es fehlen ' + eur(pr.diff) + '. ' +
+        'Letzte Zahlung ' + esc(monthLabel(pr.last)) + (pr.since ? ', seitdem ' + pr.since + (pr.since === 1 ? ' Monat' : ' Monate') + ' nichts.' : '.') +
+        ' <button type="button" class="linkish" data-act="partialview">Alle Teilzahlungen</button></p></div>';
+    }
     var sl = g.no ? stmtLinesFor(g.no) : [];
     if (sl.length) {
       var label = function (key) { var c = B.contracts.find(function (x) { return x.key === key; }); return c ? shortLabel(c) : key.replace(/^[AF]:/, ''); };
@@ -4384,6 +4391,102 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return pp && pp.stmt ? pp.stmt : null;
   }
 
+  /* customers with partial commission payments: something came, a large gap remains, and nothing since */
+  function partialSettings() {
+    var st = (B.data && B.data.settings) || {};
+    var mo = Number(st.partialMonths), mi = Number(st.partialMin);
+    return { months: isNaN(mo) || st.partialMonths === undefined ? 2 : mo, min: isNaN(mi) || st.partialMin === undefined ? 100 : mi };
+  }
+  function partialCustomers() {
+    var now = new Date(), nowIdx = now.getFullYear() * 12 + now.getMonth(), cfg = partialSettings();
+    var byNo = new Map();
+    B.contracts.forEach(function (c) {
+      if (!c.custNo) return;
+      var g = byNo.get(c.custNo);
+      if (!g) { g = { no: c.custNo, key: c.custKey, name: c.custLabel || c.custName || '', contracts: [], pays: [] }; byNo.set(c.custNo, g); }
+      g.contracts.push(c);
+    });
+    statements().forEach(function (pp) {
+      pp.stmt.lines.forEach(function (l) {
+        var g = byNo.get(l.custNo);
+        if (g) g.pays.push({ month: payMonth(pp), prov: l.prov || 0, stmtNo: pp.stmt.no || pp.stmt.file, matched: l.matched });
+      });
+    });
+    var out = [];
+    byNo.forEach(function (g) {
+      if (!g.pays.length) return;
+      var items = [];
+      g.contracts.forEach(function (c) {
+        var k = calc(c);
+        if (k.mode === 'none' || !(k.prov > 0)) return;
+        // contracts settled outside the statements (Altbestand, ticked by hand, typed-in payment) are left out
+        if (k.m.billed && !stmtOf(k.m)) return;
+        items.push({ c: c, k: k, exp: k.payout !== null ? k.payout : k.prov, est: k.payout === null });
+      });
+      if (!items.length) return;
+      var soll = round2(items.reduce(function (a, x) { return a + x.exp; }, 0));
+      var ist = round2(g.pays.reduce(function (a, p) { return a + p.prov; }, 0));
+      var months = {};
+      g.pays.forEach(function (p) { months[p.month] = round2((months[p.month] || 0) + p.prov); });
+      var last = Object.keys(months).sort().pop() || '';
+      var lm = /^(\d{4})-(\d{2})/.exec(last), since = lm ? nowIdx - (Number(lm[1]) * 12 + Number(lm[2]) - 1) : null;
+      var diff = round2(soll - ist);
+      var r = { g: g, soll: soll, ist: ist, diff: diff, last: last, since: since, months: months, items: items,
+                est: items.filter(function (x) { return x.est; }).length, notInst: items.filter(function (x) { return !x.k.m.installed; }).length };
+      if (ist > 0 && diff >= cfg.min) { r.state = since !== null && since >= cfg.months ? 'alert' : 'watch'; out.push(r); }
+    });
+    return out.sort(function (a, b) { return b.diff - a.diff; });
+  }
+  function partialButton() {
+    try {
+      if (!statements().length) return '';
+      var n = partialCustomers().filter(function (r) { return r.state === 'alert'; }).length;
+      return '<button type="button" class="btn" data-act="partialview">Teilzahlungen' + (n ? ' <span class="pill warn">' + n + '</span>' : '') + '</button>';
+    } catch (e) { return ''; }
+  }
+  function partialFor(no) {
+    if (!no || !statements().length) return null;
+    return partialCustomers().find(function (r) { return r.g.no === no; }) || null;
+  }
+  function partialRow(r) {
+    var mlist = Object.keys(r.months).sort().reverse().map(function (m) { return esc(monthLabel(m)) + ': ' + eur(r.months[m]); }).join('<br>');
+    var cl = r.items.map(function (x) {
+      return '<button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(shortLabel(x.c)) + '</button> ' + eur(x.exp) +
+        (x.est ? ' <span class="pill wait">Faktor offen</span>' : '') + (!x.k.m.installed ? ' <span class="pill wait">nicht installiert</span>' : '') +
+        (x.k.m.billed ? ' <span class="pill okp">abgerechnet</span>' : '');
+    }).join('<br>');
+    var pct = r.soll > 0 ? Math.round(r.ist / r.soll * 100) : 0;
+    return '<tr><td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(r.g.key) + '">' + esc(r.g.name || ('KD ' + r.g.no)) + '</button><br><span class="muted small">KD ' + esc(r.g.no) + '</span></td>' +
+      '<td class="num">' + eur(r.soll) + (r.est ? '<br><span class="muted small">' + r.est + ' ohne Faktor, mit 1,0 geschätzt</span>' : '') + '</td>' +
+      '<td class="num">' + eur(r.ist) + '<br><span class="muted small">' + pct + ' %</span></td>' +
+      '<td class="num"><strong>' + eur(r.diff) + '</strong></td>' +
+      '<td>' + esc(monthLabel(r.last)) + (r.since !== null ? '<br><span class="' + (r.state === 'alert' ? 'pill warn' : 'muted small') + '">' + (r.since === 0 ? 'diesen Monat' : 'seit ' + r.since + (r.since === 1 ? ' Monat' : ' Monaten') + ' nichts') + '</span>' : '') + '</td>' +
+      '<td class="small-txt">' + mlist + '</td><td class="wrap small-txt">' + cl + '</td></tr>';
+  }
+  function viewPartial() {
+    var cfg = partialSettings(), all = partialCustomers();
+    var alert = all.filter(function (r) { return r.state === 'alert'; }), watch = all.filter(function (r) { return r.state === 'watch'; });
+    var sum = function (arr) { return round2(arr.reduce(function (a, r) { return a + r.diff; }, 0)); };
+    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Teilzahlungen' }]);
+    h += '<div class="biz-top"><div><h1>Teilzahlungen</h1><p class="sub">Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam. ' +
+      'Erwartet ist die Auszahlung (Provision × Faktor) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.</p></div>' +
+      '<div class="biz-actions"><label class="fld lagfld" for="partialMonths"><span>Seit mindestens … Monaten nichts</span><input id="partialMonths" class="txt num-in" type="text" inputmode="numeric" value="' + cfg.months + '"></label>' +
+      '<label class="fld lagfld" for="partialMin"><span>Differenz ab … €</span><input id="partialMin" class="txt num-in" type="text" inputmode="decimal" value="' + esc(deNum(cfg.min)) + '"></label></div></div>';
+    if (!statements().length) return h + '<div class="panel pad-in"><p>Noch keine Provisionsabrechnungen eingelesen. Diese Ansicht braucht den Ordner mit den Provisions-Gutschriften (in der Provisionsübersicht unter „Offene Provisionen“ wählbar).</p></div>';
+    h += '<div class="tiles">' +
+      tile('Auffällig', alert.length + (alert.length === 1 ? ' Kunde' : ' Kunden'), 'seit mindestens ' + cfg.months + (cfg.months === 1 ? ' Monat' : ' Monaten') + ' nichts', alert.length ? 'wait' : '') +
+      tile('Fehlbetrag auffällig', eur(sum(alert)), 'erwartet minus erhalten') +
+      tile('Beobachten', watch.length + (watch.length === 1 ? ' Kunde' : ' Kunden'), 'Teilzahlung, aber letzte Zahlung noch frisch') +
+      '</div>';
+    var head = '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Kunde</th><th class="num">Erwartet</th><th class="num">Erhalten</th><th class="num">Differenz</th><th>Letzte Zahlung</th><th>Zahlungen</th><th>Verträge</th></tr></thead><tbody>';
+    if (alert.length) h += head + alert.map(partialRow).join('') + '</tbody><tfoot><tr><td>Summe</td><td class="num">' + eur(round2(alert.reduce(function (a, r) { return a + r.soll; }, 0))) + '</td><td class="num">' + eur(round2(alert.reduce(function (a, r) { return a + r.ist; }, 0))) + '</td><td class="num">' + eur(sum(alert)) + '</td><td colspan="3"></td></tr></tfoot></table></div></div>';
+    else h += '<div class="panel pad-in"><p>Keine auffälligen Teilzahlungen. Alle Kunden mit Teilzahlung haben in den letzten ' + cfg.months + (cfg.months === 1 ? ' Monat' : ' Monaten') + ' noch etwas bekommen.</p></div>';
+    if (watch.length) h += '<h2 class="h2">Beobachten</h2><p class="sub">Teilzahlung mit großer Differenz, aber die letzte Zahlung ist noch keine ' + cfg.months + (cfg.months === 1 ? ' Monat' : ' Monate') + ' her. Kommt nichts nach, rutschen sie nach oben.</p>' +
+      head + watch.map(partialRow).join('') + '</tbody></table></div></div>';
+    h += '<p class="sub">Hinweis: Steht ein Vertrag noch auf „nicht installiert“, ist die Provision vielleicht einfach noch nicht fällig. Ist ein Vertrag erledigt, z. B. weil der Rest anders verrechnet wurde, hake ihn beim Kunden als abgerechnet ab, dann zählt er hier nicht mehr.</p>';
+    return h;
+  }
+
   /* all contracts not paid yet, signed on or after a chosen date */
   function viewOpen() {
     var from = (B.data.settings && B.data.settings.openFrom) || (new Date().getFullYear() + '-01-01');
@@ -4531,6 +4634,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       toast('Zahlung ohne Zuordnung gespeichert.'); renderBiz(); return;
     }
     if (act === 'openview') { openBiz({ kind: 'open' }); return; }
+    if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
     if (act === 'pickprov') { pick('prov'); return; }
     if (act === 'provperm') {
       perm(F.provDir, true, 'read').then(function (ok) {
@@ -4660,6 +4764,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (t.id === 'openFrom') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(t.value)) return;
       B.data.settings = B.data.settings || {}; B.data.settings.openFrom = t.value; saveData(); rerender(); return;
+    }
+    if (t.id === 'partialMonths' || t.id === 'partialMin') {
+      var pv = parseNum(String(t.value).replace(/[^\d,.\-]/g, ''));
+      if (pv === null || isNaN(pv) || pv < 0) { toast('Bitte eine Zahl eingeben.'); rerender(); return; }
+      B.data.settings = B.data.settings || {};
+      B.data.settings[t.id === 'partialMonths' ? 'partialMonths' : 'partialMin'] = t.id === 'partialMonths' ? Math.round(pv) : pv;
+      saveData(); rerender(); return;
     }
     if (t.id === 'yYearSel') { B.yYear = Number(t.value); rerender(); return; }
     if (t.id === 'modYear') { modState().y = Number(t.value); rerender(); return; }

@@ -156,6 +156,12 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 
 **Offene Provisionen:** Knopf in der Provisionsübersicht. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.
 
+**Teilzahlungen:** Knopf in der Provisionsübersicht (erscheint, sobald Provisionsabrechnungen eingelesen sind; die Zahl daneben sind die auffälligen Kunden). Zeigt Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam, z. B. 400 € im Mai bei erwarteten 1.847 € und seit Monaten nichts.
+- **Erwartet** ist die Auszahlung (Provision × Faktor, ohne Faktor mit 1,0 geschätzt) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.
+- **Erhalten** sind alle Zeilen der Provisionsabrechnungen mit seiner Kundennummer, **Letzte Zahlung** der Abrechnungsmonat der jüngsten Zeile.
+- **Auffällig** ist ein Kunde, wenn die Differenz mindestens 100 € beträgt und seit mindestens 2 Monaten nichts kam. Beide Werte lassen sich oben ändern. Kunden mit großer Differenz, aber frischer Zahlung stehen darunter unter **Beobachten**.
+- Auf der Kundenseite steht der Hinweis „Teilzahlung: erhalten … von erwartet …“ direkt über den Abrechnungen.
+
 **Jahresübersicht:** Bildet den Ablauf *Vertrag › Installation › erste Abo-Abrechnung › Provision* ab. Pro Monat:
 - **Unterschrieben / Provision:** nach Unterschriftsdatum
 - **Erwartet:** Auszahlung im Monat, in dem die Provision kommen sollte. Standard sind 2 Monate nach dem Installationsmonat, einstellbar unter **Regeln → Ablauf bis zur Auszahlung**. Ein Vertrag aus dem November, der im Dezember installiert wird, erscheint deshalb im Februar des Folgejahres.
