@@ -365,6 +365,11 @@ body.shelf-on .shelf {
 .otheredit { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .otheredit .txt { max-width: 170px; padding: 4px 8px; }
 .linkish.small { font-size: 12.5px; }
+.factor.derived { border-style: dashed; border-color: var(--warn, #b7791f); }
+.sugg { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.warn-txt { color: var(--danger); }
+.savestate { font-size: 12.5px; color: var(--muted); margin-right: 8px; white-space: nowrap; }
+.savestate.error, .savestate.blocked { color: var(--danger); font-weight: 600; }
 .pnav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; border-bottom: 1px solid var(--line); margin: -4px 0 2px; }
 .pnav .tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 10px 8px; margin-bottom: -1px; color: var(--muted); font: 500 14.5px/1.2 var(--f-sans); cursor: pointer; touch-action: manipulation; white-space: nowrap; }
 .pnav .tab:hover { color: var(--ink); }
@@ -661,7 +666,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 44</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 45</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3165,12 +3170,44 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   /* data file in the OneDrive folder */
+  /* ---------- data file: read safely, never overwrite what could not be read, merge foreign changes, keep backups ---------- */
+  var DATA_KEYS = ['rules', 'ki', 'contracts', 'payments', 'settings'];
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function emptyData() { return { rules: clone(DEFAULT_RULES), contracts: {}, ki: clone(DEFAULT_KI), payments: [], settings: { payLag: 2 } }; }
+  function dataPayload() { var o = {}; DATA_KEYS.forEach(function (k) { o[k] = B.data[k]; }); return o; }
+  // reads the data file; a OneDrive file that is just syncing gets a few more tries
+  async function readDataFile(dir) {
+    var last = null;
+    for (var i = 0; i < 4; i++) {
+      try {
+        var fh = await (dir || F.outDir).getFileHandle(DATA_FILE);
+        var file = await fh.getFile(), text = await file.text();
+        return { state: 'ok', d: JSON.parse(text), text: text, mod: file.lastModified };
+      } catch (e) {
+        if (e && e.name === 'NotFoundError') return { state: 'missing' };
+        last = e; await sleep(600 + i * 600);
+      }
+    }
+    return { state: 'error', err: last };
+  }
   async function loadData() {
-    B.data = { rules: clone(DEFAULT_RULES), contracts: {}, ki: clone(DEFAULT_KI), payments: [], settings: { payLag: 2 } };
-    B.dataOk = true;
-    try {
-      var fh = await F.outDir.getFileHandle(DATA_FILE);
-      var d = JSON.parse(await (await fh.getFile()).text());
+    B.data = emptyData();
+    B.dataOk = true; B.dataErr = null;
+    var res = await readDataFile();
+    if (res.state === 'error') {
+      // never work on (and later save) empty data while the real file exists
+      B.dataOk = false;
+      B.dataErr = res.err instanceof SyntaxError ? 'Die Datei ist unvollständig oder beschädigt – vielleicht synchronisiert OneDrive sie gerade.'
+        : 'Die Datei konnte nicht gelesen werden (' + fileErr(res.err) + ').';
+      setSaveState('blocked');
+      return;
+    }
+    if (res.state === 'ok') { applyDataFile(res.d); B.rev = res.d.rev || null; B.fileMod = res.mod; }
+    else B.rev = null;
+    B.base = clone(dataPayload());
+  }
+  function applyDataFile(d) {
+    {
       if (d && typeof d === 'object') {
         if (Array.isArray(d.rules) && d.rules.length) B.data.rules = d.rules;
         if (d.contracts && typeof d.contracts === 'object') B.data.contracts = d.contracts;
@@ -3218,36 +3255,205 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           }
         }
       }
-    } catch (e) {
-      if (e && e.name === 'NotFoundError') return;
-      if (e instanceof SyntaxError) {
-        B.dataOk = false;
-        toast('Die Datei „' + DATA_FILE + '“ im Ablageordner ist beschädigt. Änderungen werden erst wieder gespeichert, wenn sie repariert oder gelöscht ist.', { ms: 10000 });
-      } else console.warn(e);
     }
   }
+  /* three-way merge: what changed here since loading wins, everything else comes from the file
+     (another window or PC may have saved in between) – per contract, per field, payments by id */
+  function sameJ(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function byId(arr) { return Array.isArray(arr) && arr.every(function (x) { return isObj(x) && x.id; }); }
+  function merge3(b, l, r) {
+    if (sameJ(l, r)) return l;
+    if (sameJ(l, b)) return r;          // unchanged here → take theirs
+    if (sameJ(r, b)) return l;          // unchanged there → keep ours
+    if (isObj(l) && isObj(r)) {
+      var out = {}, bb = isObj(b) ? b : {};
+      Object.keys(Object.assign({}, bb, l, r)).forEach(function (k) {
+        var inL = k in l, inR = k in r, inB = k in bb;
+        if (inL && inR) out[k] = merge3(bb[k], l[k], r[k]);
+        else if (inL) { if (!(inB && sameJ(l[k], bb[k]))) out[k] = l[k]; }      // deleted there unless changed here
+        else if (inR) { if (!(inB && sameJ(r[k], bb[k]))) out[k] = r[k]; }      // deleted here unless changed there
+      });
+      return out;
+    }
+    if (byId(l) && byId(r)) {
+      var bm = {}, lm = {}, rm = {}, order = [];
+      (byId(b) ? b : []).forEach(function (x) { bm[x.id] = x; });
+      l.forEach(function (x) { lm[x.id] = x; order.push(x.id); });
+      r.forEach(function (x) { rm[x.id] = x; if (!(x.id in lm)) order.push(x.id); });
+      return order.map(function (id) {
+        if (id in lm && id in rm) return merge3(bm[id], lm[id], rm[id]);
+        if (id in lm) return bm[id] && sameJ(lm[id], bm[id]) ? null : lm[id];
+        return bm[id] && sameJ(rm[id], bm[id]) ? null : rm[id];
+      }).filter(Boolean);
+    }
+    return l;                            // both changed the same value: ours wins
+  }
+  function payloadOf(d) {
+    var keep = B.data; B.data = emptyData();
+    try { applyDataFile(d); return dataPayload(); } finally { B.data = keep; }
+  }
+  // takes over what changed in the file since we read it (true if anything did)
+  function adoptRemote(res) {
+    var remote = payloadOf(res.d);
+    B.rev = res.d.rev || null; B.fileMod = res.mod;
+    if (sameJ(remote, B.base)) return false;
+    var merged = merge3(B.base || {}, dataPayload(), remote);
+    DATA_KEYS.forEach(function (k) { B.data[k] = merged[k]; });
+    B.base = clone(remote);
+    return true;
+  }
+  function setSaveState(st) {
+    B.saveState = st; B.savedAt = st === 'saved' ? Date.now() : B.savedAt;
+    var el = document.getElementById('saveState');
+    if (el) { el.textContent = saveStateText(); el.className = 'savestate ' + st; }
+  }
+  function saveStateText() {
+    var st = B.saveState;
+    if (st === 'pending' || st === 'writing') return 'Speichert …';
+    if (st === 'saved') return 'Gespeichert ' + new Date(B.savedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    if (st === 'blocked') return 'Speichern gesperrt';
+    if (st === 'error') return 'Nicht gespeichert';
+    return '';
+  }
   function saveData() {
+    if (!B.data) return;
+    B.dirty = true;
+    if (B.dataOk) setSaveState('pending');
     clearTimeout(B.saveT);
-    B.saveT = setTimeout(async function () {
-      if (!B.dataOk || !F.outDir) return;
+    B.saveT = setTimeout(writeData, 400);
+  }
+  // write now (window is being hidden or closed)
+  function flushSave() { if (B.saveT || B.dirty) writeData(); }
+  async function writeData() {
+    clearTimeout(B.saveT); B.saveT = null;
+    if (B.writing) { B.writeAgain = true; return; }
+    if (!B.data || !F.outDir) return;
+    if (!B.dataOk) { setSaveState('blocked'); renderDataProblem(); return; }
+    B.writing = true; setSaveState('writing');
+    var rn = 0, merged = false;
+    try {
       // every change (factor, customer number, contract read in …) gives unmatched statement lines another chance
-      var rn = 0;
       try { if (typeof rematchStatements === 'function') rn = rematchStatements(); } catch (e) { console.warn(e); }
-      if (rn) setTimeout(function () {
-        toast(rn + (rn === 1 ? ' Position' : ' Positionen') + ' aus Provisionsabrechnungen jetzt zugeordnet und abgehakt.', { ms: 6000 });
-        renderBiz(); renderCustomers();
-      }, 0);
-      try {
-        var fh = await F.outDir.getFileHandle(DATA_FILE, { create: true });
-        var w = await fh.createWritable();
-        await w.write(JSON.stringify({ app: 'Unterschriftenmappe', version: 1, updated: new Date().toISOString(),
-                                       rulesVersion: 5, kiVersion: 2, rules: B.data.rules, ki: B.data.ki, contracts: B.data.contracts, payments: B.data.payments, settings: B.data.settings }, null, 2));
-        await w.close();
-      } catch (e) {
-        console.warn(e);
-        toast('Die Änderung konnte nicht im OneDrive-Ordner gespeichert werden (' + e.message + ').', { ms: 6000 });
+      var res = await readDataFile();
+      if (res.state === 'error') throw Object.assign(new Error('Datendatei gerade nicht lesbar'), { retry: true });
+      if (res.state === 'ok' && res.mod !== B.fileMod) merged = adoptRemote(res);
+      if (B.backupWait) { try { await B.backupWait; } catch (e) {} B.backupWait = null; }
+      if (res.state === 'ok') { try { await backupDaily(res.text); } catch (e) { console.warn(e); } }
+      var rev = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      var fh = await F.outDir.getFileHandle(DATA_FILE, { create: true });
+      var w = await fh.createWritable();
+      await w.write(JSON.stringify(Object.assign({ app: 'Unterschriftenmappe', version: 1, updated: new Date().toISOString(), rev: rev,
+                                                  rulesVersion: 5, kiVersion: 2 }, dataPayload()), null, 2));
+      await w.close();
+      B.rev = rev; B.base = clone(dataPayload()); B.dirty = false;
+      try { B.fileMod = (await (await F.outDir.getFileHandle(DATA_FILE)).getFile()).lastModified; } catch (e) {}
+      setSaveState('saved');
+    } catch (e) {
+      console.warn(e);
+      setSaveState('error');
+      toast('Die Änderung konnte nicht gespeichert werden (' + (e.message || e) + '). Die App versucht es gleich noch einmal.', { ms: 6000 });
+      clearTimeout(B.retryT); B.retryT = setTimeout(function () { if (B.dirty) saveData(); }, 8000);
+    } finally {
+      B.writing = false;
+      if (merged) toast('Änderungen aus einem anderen Fenster wurden übernommen.', { ms: 5000 });
+      if (rn) toast(rn + (rn === 1 ? ' Position' : ' Positionen') + ' aus Provisionsabrechnungen jetzt zugeordnet.', { ms: 6000 });
+      if (merged || rn) { applyManualNumbers(); renderBiz(); renderCustomers(); }
+      if (B.writeAgain) { B.writeAgain = false; saveData(); }
+    }
+  }
+  // when coming back to the app: pick up changes another window made meanwhile
+  async function refreshDataIfChanged() {
+    if (!B.data || !F.outDir || B.writing || B.saveT) return;
+    if (!B.dataOk) { B.data = null; await loadData(); if (B.dataOk) { applyManualNumbers(); renderBiz(); renderCustomers(); toast('Die Datendatei ist wieder lesbar.'); } else renderDataProblem(); return; }
+    try {
+      var file = await (await F.outDir.getFileHandle(DATA_FILE)).getFile();
+      if (file.lastModified === B.fileMod) return;
+    } catch (e) { return; }
+    var res = await readDataFile();
+    if (res.state !== 'ok' || B.saveT || B.writing) return;
+    if (adoptRemote(res)) { applyManualNumbers(); renderBiz(); renderCustomers(); toast('Änderungen aus einem anderen Fenster wurden übernommen.', { ms: 5000 }); }
+  }
+  window.addEventListener('pagehide', flushSave);
+  // closing right after a change: write immediately and let the browser ask before leaving
+  window.addEventListener('beforeunload', function (e) {
+    if (!(B.dirty || B.writing) || !B.dataOk) return;
+    flushSave(); e.preventDefault(); e.returnValue = '';
+  });
+
+  /* backups: one copy per day (30 days, then one per month) plus one before risky bulk actions */
+  var BACKUP_DIR = '_Sicherungen';
+  async function backupDir(create) { return F.outDir.getDirectoryHandle(BACKUP_DIR, { create: !!create }); }
+  async function writeText(dir, name, text) { var w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); }
+  async function backupDaily(text) {
+    var day = isoToday();
+    if (B.backupDay === day || !text) return;
+    var dir = await backupDir(true), name = 'Daten_' + day + '.json';
+    try { await dir.getFileHandle(name); } catch (e) { await writeText(dir, name, text); }
+    B.backupDay = day;
+    await pruneBackups(dir);
+  }
+  async function pruneBackups(dir) {
+    var daily = [], events = [];
+    for await (var pair of dir.entries()) {
+      var m = /^Daten_(\d{4}-\d{2}-\d{2})(_.+)?\.json$/.exec(pair[0]);
+      if (m) (m[2] ? events : daily).push({ name: pair[0], day: m[1] });
+    }
+    var cut = new Date(Date.now() - 30 * 864e5), cutIso = cut.getFullYear() + '-' + String(cut.getMonth() + 1).padStart(2, '0') + '-' + String(cut.getDate()).padStart(2, '0');
+    daily.sort(function (a, b) { return a.day.localeCompare(b.day); });
+    var seenMonth = {};
+    for (var i = 0; i < daily.length; i++) {
+      var x = daily[i], mo = x.day.slice(0, 7);
+      if (x.day >= cutIso) continue;
+      if (!seenMonth[mo]) { seenMonth[mo] = 1; continue; }   // first copy of each older month stays
+      try { await dir.removeEntry(x.name); } catch (e) {}
+    }
+    events.sort(function (a, b) { return b.name.localeCompare(a.name); });
+    for (var j = 20; j < events.length; j++) { try { await dir.removeEntry(events[j].name); } catch (e) {} }
+  }
+  // copy of the current file before a bulk action; the next save waits for it
+  function backupNow(reason) {
+    if (!F.outDir || !B.dataOk) return Promise.resolve();
+    B.backupWait = (async function () {
+      var res = await readDataFile();
+      if (res.state !== 'ok') return;
+      var d = new Date(), stamp = isoToday() + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
+      await writeText(await backupDir(true), 'Daten_' + stamp + '_' + String(reason || 'vorher').replace(/[^\w-]+/g, '-') + '.json', res.text);
+    })().catch(function (e) { console.warn(e); });
+    return B.backupWait;
+  }
+  async function listBackups() {
+    var out = [];
+    try {
+      var dir = await backupDir(false);
+      for await (var pair of dir.entries()) {
+        if (pair[1].kind !== 'file' || !/^Daten_.*\.json$/.test(pair[0])) continue;
+        var f = await pair[1].getFile();
+        out.push({ name: pair[0], size: f.size, mod: f.lastModified });
       }
-    }, 400);
+    } catch (e) {}
+    return out.sort(function (a, b) { return b.mod - a.mod; });
+  }
+  async function restoreBackup(name) {
+    var dir = await backupDir(false), text = await (await (await dir.getFileHandle(name)).getFile()).text();
+    var d = JSON.parse(text);
+    await backupNow('vor-wiederherstellen'); await B.backupWait;
+    B.data = emptyData(); applyDataFile(d);
+    B.dataOk = true; B.dataErr = null;
+    var cur = await readDataFile();
+    B.rev = cur.state === 'ok' ? (cur.d.rev || null) : null;   // overwrite on purpose, no merge
+    B.fileMod = cur.state === 'ok' ? cur.mod : null;
+    B.base = clone(dataPayload());
+    saveData();
+    applyManualNumbers(); renderBiz(); renderCustomers();
+  }
+  function renderDataProblem() { if (S.view === 'biz') renderBiz(); }
+  function dataProblemBox() {
+    if (!B.data || B.dataOk) return '';
+    return '<div class="panel pad-in warnbox databox"><p><strong>Datendatei nicht lesbar – Änderungen werden nicht gespeichert.</strong> ' + esc(B.dataErr || '') +
+      ' Damit nichts überschrieben wird, speichert die App erst wieder, wenn die Datei „' + esc(DATA_FILE) + '“ gelesen werden konnte. Bitte die Datei nicht löschen.</p>' +
+      '<div class="biz-actions"><button type="button" class="btn small primary" data-act="dataretry">Erneut versuchen</button>' +
+      '<button type="button" class="btn small" data-act="nav" data-v="settings">Sicherung wiederherstellen</button></div></div>';
   }
   function meta(c) {
     var m = B.data.contracts[c.key];
@@ -3401,6 +3607,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!c.custNo) return true;
     if (!c.custName && !(mm && mm.custName)) return true;
     if (c.signedSrc === 'file' && dateIssue(c)) return true;
+    if (mm && mm.factorFrom) return true;
     return badChecks(c).length > 0;
   }
   // a section matters for the commission only if some rule for it pays (default: only monthly)
@@ -3437,7 +3644,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
             var file = await h.getFile();
             out.push({ name: name, path: path, handle: h, size: file.size, mtime: file.lastModified, file: file });
           } catch (e) { failed.push({ name: name, path: path, reason: fileErr(e) }); }
-        } else if (h.kind === 'directory' && depth < 6) {
+        } else if (h.kind === 'directory' && depth < 6 && name !== BACKUP_DIR) {
           await walkSigned(h, path ? path + ' › ' + name : name, depth + 1, out, failed);
         }
       }
@@ -3449,18 +3656,30 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (n === 'NotAllowedError' || n === 'SecurityError') return 'kein Zugriff';
     return (e && e.message) || String(e);
   }
+  async function hashBytes(bytes) {
+    var h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(h.slice(0, 10)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
   async function getParsed(f) {
     var ck = 'parse:' + PARSER_VERSION + ':' + f.path + '/' + f.name + '|' + f.size + '|' + f.mtime;
-    try { var hit = await kvGet(ck); if (hit) return hit; } catch (e) {}
+    try {
+      var hit = await kvGet(ck);
+      if (hit) {
+        if (!hit.offerNo && !hit.fhash && !hit.error) { try { hit.fhash = await hashBytes(await f.file.arrayBuffer()); await kvSet(ck, hit); } catch (e) {} }
+        return hit;
+      }
+    } catch (e) {}
     var parsed;
     try {
       var bytes = new Uint8Array(await f.file.arrayBuffer());
-      var pdf = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
+      var pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
       try { parsed = await parseOffer(pdf); } finally { try { pdf.destroy(); } catch (e) {} }
+      if (!parsed.offerNo) { try { parsed.fhash = await hashBytes(bytes); } catch (e) {} }
     } catch (e) {
       parsed = { error: String((e && e.message) || e), items: [], customer: { name: '', no: '', address: [] }, offerNo: '', ok: false, check: {}, totals: {} };
     }
-    try { await kvSet(ck, parsed); } catch (e) {}
+    // a file that could not be read (e.g. still in the cloud) is tried again next time
+    if (!parsed.error) { try { await kvSet(ck, parsed); } catch (e) {} }
     return parsed;
   }
   function makeContract(f, parsed) {
@@ -3472,7 +3691,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var noFromOffer = po ? po[1] : '';
     var custNo = cust.no || noFromOffer;
     return {
-      key: parsed.offerNo ? 'A:' + parsed.offerNo : 'F:' + f.path + '/' + f.name,
+      key: parsed.offerNo ? 'A:' + parsed.offerNo : parsed.fhash ? 'H:' + parsed.fhash : 'F:' + f.path + '/' + f.name,
       file: f, parsed: parsed, signed: signed, detSigned: signed, signedSrc: m ? 'name' : 'file', detSignedSrc: m ? 'name' : 'file', offerNo: parsed.offerNo || '',
       custKey: custNo ? 'K:' + custNo : 'N:' + (cust.name || f.name).toLowerCase(),
       custName: cust.name || '', custNo: custNo, custNoSource: cust.no ? 'pdf' : noFromOffer ? 'offer' : '',
@@ -3481,6 +3700,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     };
   }
   document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { flushSave(); return; }
+    if (F.state === 'ready') refreshDataIfChanged();
     if (document.visibilityState !== 'visible' || F.state !== 'ready' || B.scanning) return;
     if (B.scanStats && Date.now() - B.scanStats.at < 60000) return;
     refreshShelf();
@@ -3524,18 +3745,27 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   /* contracts saved under their file name (offer number not recognised back then) keep factor,
      status, notes and payment links once their offer number is recognised */
+  function renameKeyRefs(oldKey, newKey) {
+    (B.data.payments || []).forEach(function (pp) {
+      ['contracts', 'factorsSet', 'installedSet', 'linkedSet'].forEach(function (f) {
+        if (Array.isArray(pp[f])) pp[f] = pp[f].map(function (k) { return k === oldKey ? newKey : k; });
+      });
+      if (pp.stmt) pp.stmt.lines.forEach(function (l) { if (Array.isArray(l.contracts)) l.contracts = l.contracts.map(function (k) { return k === oldKey ? newKey : k; }); });
+    });
+  }
   function migrateKeys(list) {
     var C = B.data.contracts, moved = 0;
     list.slice().sort(function (a, b) { return b.file.mtime - a.file.mtime; }).forEach(function (c) {
-      if (c.key.indexOf('A:') !== 0 || C[c.key]) return;
+      if (c.key.indexOf('F:') === 0 || C[c.key]) return;
       var oldKey = 'F:' + c.file.path + '/' + c.file.name;
-      if (!C[oldKey]) return;
+      if (!C[oldKey]) {
+        // file moved to another folder: same file name, only one candidate
+        var cand = Object.keys(C).filter(function (k) { return k.indexOf('F:') === 0 && k.slice(k.lastIndexOf('/') + 1) === c.file.name; });
+        if (cand.length !== 1) return;
+        oldKey = cand[0];
+      }
       C[c.key] = C[oldKey]; delete C[oldKey]; moved++;
-      (B.data.payments || []).forEach(function (pp) {
-        ['contracts', 'factorsSet', 'installedSet'].forEach(function (f) {
-          if (Array.isArray(pp[f])) pp[f] = pp[f].map(function (k) { return k === oldKey ? c.key : k; });
-        });
-      });
+      renameKeyRefs(oldKey, c.key);
     });
     if (moved) saveData();
     return moved;
@@ -3726,11 +3956,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function closedNote(c, m) {
     return '<span class="s"><span class="pill">erledigt</span> ' + esc(m.closed.reason) + ' · ' + fmtDate(m.closed.at) +
-      ' · <button type="button" class="linkish small" data-act="reopen" data-key="' + esc(c.key) + '">wieder öffnen</button></span>';
+      ' · <button type="button" class="linkish small" data-act="reopen" data-key="' + esc(c.key) + '">wieder öffnen</button></span>' +
+      (stmtOf(m) ? '<span class="s warn-txt">Es kam trotzdem eine Zahlung (Abrechnung ' + esc(stmtOf(m).no || stmtOf(m).file) + '). <button type="button" class="linkish small" data-act="closedclear" data-key="' + esc(c.key) + '">Erledigt-Vermerk entfernen</button></span>' : '');
   }
   function statusPills(c, k) {
     var out = [];
     if (k.m.closed) out.push('<span class="pill" title="' + esc('Erledigt am ' + fmtDate(k.m.closed.at) + ': ' + k.m.closed.reason) + '">erledigt: ' + esc(k.m.closed.reason) + '</span>');
+    if (k.m.factorFrom) out.push('<span class="pill wait" title="Faktor wurde aus dem Betrag in der Provisionsabrechnung errechnet – bitte im Vertrag bestätigen">Faktor bestätigen</span>');
     var z = zeroInfo(c, k);
     if (z && z.kind === 'none') out.push('<span class="pill" title="' + esc(z.why) + '">keine Provision</span>');
     else if (!z && !k.m.closed && (k.m.factor === null || k.m.factor === undefined)) out.push('<span class="pill wait">Faktor offen</span>');
@@ -3754,7 +3986,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (!B.scanned && !B.scanning) scanContracts();
     } else if (B.view.kind === 'contract') html = viewContract();
     else if (B.view.kind === 'customer') html = viewCustomer();
-    else if (B.view.kind === 'rules') html = viewRules();
+    else if (B.view.kind === 'rules' || B.view.kind === 'settings') html = viewSettings();
     else if (B.view.kind === 'payment') html = viewPayment();
     else if (B.view.kind === 'year') html = viewYear();
     else if (B.view.kind === 'modules') html = viewModules();
@@ -3762,6 +3994,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else if (B.view.kind === 'open') html = viewOpen();
     else if (B.view.kind === 'partial') html = viewPartial();
     else html = viewOverview();
+    if (B.data && !B.dataOk) html = html.replace('</nav>', '</nav>' + dataProblemBox());
     bizEl.innerHTML = html;
     renderLinkList();
     if (foc) {
@@ -3794,12 +4027,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var nOpen = 0, nPart = 0, hasSt = false;
     try { nOpen = openList().list.length; } catch (e) {}
     try { hasSt = statements().length > 0; if (hasSt) nPart = partialCustomers().filter(function (r) { return r.state === 'alert'; }).length; } catch (e) {}
-    var tabs = [['overview', 'Übersicht'], ['open', 'Offen', nOpen, ''], ['partial', 'Teilzahlungen', nPart, 'warn'], ['year', 'Jahresübersicht'], ['modules', 'Module'], ['rules', 'Regeln']];
+    var tabs = [['overview', 'Übersicht'], ['open', 'Offen', nOpen, ''], ['partial', 'Teilzahlungen', nPart, 'warn'], ['year', 'Jahresübersicht'], ['modules', 'Module'], ['settings', 'Einstellungen']];
     if (!hasSt) tabs = tabs.filter(function (t) { return t[0] !== 'partial'; });
     return '<nav class="pnav" aria-label="Provision">' + tabs.map(function (t) {
       return '<button type="button" class="tab" data-act="nav" data-v="' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] +
         (t[2] ? '<span class="cnt' + (t[3] ? ' ' + t[3] : '') + '">' + t[2] + '</span>' : '') + '</button>';
     }).join('') + '<span class="grow"></span>' +
+      '<span id="saveState" class="savestate ' + esc(B.saveState || '') + '">' + esc(saveStateText()) + '</span>' +
       (active !== 'payment' ? '<button type="button" class="btn small primary" data-act="paynew">Zahlung eintragen</button>' : '') + '</nav>';
   }
   function viewOverview() {
@@ -4094,7 +4328,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function factorInput(c, m) {
     var f = m.factor, out = f !== null && f !== undefined && (f < 0.6 || f > 1.2);
-    return '<input class="factor' + (out ? ' out' : '') + '" type="text" inputmode="decimal" data-key="' + esc(c.key) + '" data-f="factor" value="' + esc(f === null || f === undefined ? '' : deNum(f)) + '" placeholder="0,6–1,2" aria-label="Faktor für ' + esc(c.offerNo || c.file.name) + '">';
+    return '<input class="factor' + (out ? ' out' : '') + (m.factorFrom ? ' derived' : '') + '" type="text" inputmode="decimal" data-key="' + esc(c.key) + '" data-f="factor" value="' + esc(f === null || f === undefined ? '' : deNum(f)) + '" placeholder="0,6–1,2" aria-label="Faktor für ' + esc(c.offerNo || c.file.name) + '">';
   }
   function check(c, m, f, label) {
     return '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="' + f + '"' + (m[f] ? ' checked' : '') + '><span class="sr">' + label + '</span></label>';
@@ -4156,7 +4390,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         '<span class="s">' + (k.mode === 'none' ? 'Für diesen Vertrag gibt es keine Provision' : k.mode === 'manual' ? 'Nach Regeln wären es ' + eur(k.auto)
           : zeroInfo(c, k) ? esc(zeroInfo(c, k).why) : k.existing ? 'Nur Zusatzprodukte zählen: ' + esc(addonNames()) : 'Nach Regeln berechnet') + '</span>' +
         (k.discLoss > 0.004 ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listProv) + ' (' + eur(k.discLoss) + ' mehr)' + (k.discount ? '. Rabatt im Angebot: ' + eur(k.discount) + ' pro Monat' : '') + '.</span>' : '') + '</div>' +
-      '<div class="stat"><label class="k" for="f-' + esc(c.key) + '">Faktor</label>' + factorInput(c, k.m).replace('<input ', '<input id="f-' + esc(c.key) + '" ') + '<span class="s">meist 0,6 bis 1,2</span></div>' +
+      '<div class="stat"><label class="k" for="f-' + esc(c.key) + '">Faktor</label>' + factorInput(c, k.m).replace('<input ', '<input id="f-' + esc(c.key) + '" ') +
+        (k.m.factorFrom ? '<span class="s"><span class="pill wait">aus Abrechnung ' + esc((payById(k.m.factorFrom) && payById(k.m.factorFrom).stmt && payById(k.m.factorFrom).stmt.no) || '') + ' errechnet</span> <button type="button" class="btn small" data-act="factorok" data-key="' + esc(c.key) + '">Bestätigen</button></span>' : '<span class="s">meist 0,6 bis 1,2</span>') + '</div>' +
       '<div class="stat"><span class="k">Auszahlung</span><span class="v">' + eur(k.payout) + '</span><span class="s">' + (zeroInfo(c, k) ? 'keine Provision, kein Faktor nötig' : k.payout === null ? (k.m.closed ? 'erledigt, Faktor nicht nötig' : 'Faktor fehlt noch') : 'Provision × Faktor') + '</span>' +
         (k.discLoss > 0.004 && k.listPayout !== null ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listPayout) + ' (' + eur(round2(k.listPayout - k.payout)) + ' mehr).</span>' : '') + '</div>' +
       '<div class="stat"><span class="k">Status</span>' +
@@ -4301,7 +4536,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   function viewRules() {
     var rules = B.data.rules;
-    var h = provNav('rules');
+    var h = provNav('settings');
     h += '<div class="biz-top"><div><h1>Provisionsregeln</h1><p class="sub">Für jede Position gilt die erste passende Regel von oben, deren Zeitraum zum Unterschriftsdatum passt („gilt ab“ / „gilt bis“, leer = unbegrenzt). „Betrag“ ist bei monatlichen Positionen der Monatsbeitrag. Bei Verträgen mit dem Häkchen „Bestandskunde“ zählen nur die Regeln, die in der Spalte „Bestandskunde“ abgehakt sind.</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="addrule">Regel hinzufügen</button><button type="button" class="btn" data-act="resetrules">Standard wiederherstellen</button></div></div>';
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl rules"><thead><tr><th>Bereich</th><th>Position enthält</th><th>Berechnung</th><th class="num">Wert</th><th>Gilt ab</th><th>Gilt bis</th><th class="ctr">Bestandskunde</th><th></th></tr></thead><tbody>';
@@ -4361,22 +4596,51 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* matching received commission payments */
   var PAY_TOL = 2; // differences up to 2 € count as rounding
+  /* settings page: rules (above) + backups and data export/import */
+  function viewSettings() {
+    var h = viewRules();
+    h += '<h2 class="h2" id="backups">Sicherungen</h2><p class="sub">Die App legt jeden Tag beim ersten Speichern eine Kopie der Datendatei in den Unterordner „' + BACKUP_DIR + '“ im Ablageordner (30 Tage, ältere eine pro Monat), außerdem vor Sammel-Aktionen wie Altbestand abhaken oder Sammel-Ausbuchen. Wiederherstellen sichert den aktuellen Stand vorher noch einmal.</p>';
+    if (!B.backups) {
+      h += '<div class="panel pad-in"><p class="muted">Sicherungen werden gelesen …</p></div>';
+      if (!B.backupsLoading) { B.backupsLoading = true; listBackups().then(function (l) { B.backups = l; B.backupsLoading = false; renderBiz(); }); }
+    } else if (!B.backups.length) h += '<div class="panel pad-in"><p>Noch keine Sicherung vorhanden. Die erste entsteht bei der nächsten Änderung.</p></div>';
+    else {
+      h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sicherung</th><th>Stand</th><th class="num">Größe</th><th></th></tr></thead><tbody>' +
+        B.backups.slice(0, 40).map(function (x) {
+          var m = /^Daten_(\d{4}-\d{2}-\d{2})(?:_(\d{6}))?(?:_(.+))?\.json$/.exec(x.name) || [];
+          return '<tr><td>' + esc(m[3] ? m[3].replace(/-/g, ' ') : 'Tageskopie') + '<br><span class="muted small">' + esc(x.name) + '</span></td><td>' + esc(new Date(x.mod).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })) + '</td>' +
+            '<td class="num">' + Math.max(1, Math.round(x.size / 1024)) + ' KB</td><td><button type="button" class="btn small" data-act="restore" data-v="' + esc(x.name) + '">Wiederherstellen</button></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
+    h += '<div class="panel pad-in"><div class="biz-actions"><button type="button" class="btn small" data-act="backupnow">Jetzt sichern</button>' +
+      '<button type="button" class="btn small" data-act="dataexport">Daten exportieren</button>' +
+      '<label class="btn small">Daten importieren<input id="dataImport" type="file" accept=".json,application/json" hidden></label></div>' +
+      '<p class="sub">Export: eine Kopie aller Faktoren, Häkchen, Zahlungen und Regeln als Datei, z. B. zur Ablage außerhalb von OneDrive. Import ersetzt den aktuellen Stand (vorher wird gesichert).</p></div>';
+    return h;
+  }
   function isoToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function isoToDmy(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); }
+  // already received as partial payment for a contract that is not paid in full yet
+  function partPaid(key) {
+    var sum = 0;
+    statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (l.matched && l.partial && (l.contracts || []).length === 1 && l.contracts[0] === key) sum += l.prov || 0; }); });
+    return round2(sum);
+  }
   function findCombos(target, month, only, billedToo) {
     var pm = /^(\d{4})-(\d{2})/.exec(month || ''), pIdx = pm ? Number(pm[1]) * 12 + Number(pm[2]) - 1 : null;
     var cands = B.contracts.filter(function (c) { return !only || only(c); }).map(function (c) { return { c: c, k: calc(c) }; })
-      .filter(function (x) { return x.k.mode !== 'none' && (billedToo || !x.k.m.billed) && x.k.prov > 0; })
+      .filter(function (x) { return x.k.mode !== 'none' && (billedToo || !x.k.m.billed) && x.k.prov > 0 && !x.k.m.closed; })
       .map(function (x) {
-        var known = x.k.payout !== null;
-        return { c: x.c, k: x.k, known: known, lo: known ? x.k.payout : round2(x.k.prov * 0.6), hi: known ? x.k.payout : round2(x.k.prov * 1.2) };
+        var known = x.k.payout !== null, e = expIdx(x.k.m), paid = x.k.m.billed ? 0 : partPaid(x.c.key);
+        return { c: x.c, k: x.k, known: known, paid: paid, lo: round2((known ? x.k.payout : x.k.prov * 0.6) - paid), hi: round2((known ? x.k.payout : x.k.prov * 1.2) - paid),
+                 near: pIdx === null ? 0 : e === null ? 3 : Math.min(6, Math.abs(e - pIdx)) };
       })
-      .sort(function (a, b) { return b.hi - a.hi; });
+      .sort(function (a, b) { return a.near - b.near || (a.known === b.known ? 0 : a.known ? -1 : 1) || b.hi - a.hi; });
     var n = cands.length, sufHi = new Array(n + 1).fill(0);
     for (var i = n - 1; i >= 0; i--) sufHi[i] = sufHi[i + 1] + cands[i].hi;
-    var found = [], nodes = 0, LIMIT = 300000, chosen = [];
+    var found = [], nodes = 0, LIMIT = 400000, chosen = [];
     (function dfs(start, lo, hi) {
-      if (++nodes > LIMIT || found.length > 400) return;
+      if (++nodes > LIMIT || found.length > 3000) return;
       if (chosen.length && target >= lo - PAY_TOL && target <= hi + PAY_TOL) found.push(chosen.slice());
       for (var j = start; j < n; j++) {
         if (hi + sufHi[j] + PAY_TOL < target) break;
@@ -4390,9 +4654,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var knownSum = round2(items.filter(function (x) { return x.known; }).reduce(function (a, x) { return a + x.lo; }, 0));
       var factor = null, total = knownSum;
       if (unk.length) {
-        var unkProv = unk.reduce(function (a, x) { return a + x.k.prov; }, 0);
-        factor = Math.min(1.2, Math.max(0.6, Math.round(((target - knownSum) / unkProv) * 1000) / 1000));
-        total = round2(knownSum + unk.reduce(function (a, x) { return a + round2(x.k.prov * factor); }, 0));
+        var unkProv = unk.reduce(function (a, x) { return a + x.k.prov; }, 0), unkPaid = unk.reduce(function (a, x) { return a + (x.paid || 0); }, 0);
+        factor = Math.min(1.2, Math.max(0.6, Math.round(((target + unkPaid - knownSum) / unkProv) * 1000) / 1000));
+        total = round2(knownSum + unk.reduce(function (a, x) { return a + round2(x.k.prov * factor) - (x.paid || 0); }, 0));
       }
       return { items: items, unknown: unk.length, factor: factor, total: total, diff: round2(target - total),
                oldest: Math.min.apply(null, items.map(function (x) { return x.c.signed; })),
@@ -4401,7 +4665,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     res.sort(function (a, b) {
       return (a.unknown > 0) - (b.unknown > 0) || a.unknown - b.unknown || a.dist - b.dist || Math.abs(a.diff) - Math.abs(b.diff) || a.items.length - b.items.length || a.oldest - b.oldest;
     });
-    return { results: res.slice(0, 8), more: Math.max(0, res.length - 8), candidates: n, cut: nodes > LIMIT };
+    return { results: res.slice(0, 8), more: Math.max(0, res.length - 8), candidates: n, cut: nodes > LIMIT || found.length > 3000 };
   }
   function readPayForm(amt) {
     B.pay.amount = round2(amt);
@@ -4428,23 +4692,21 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function undoPayment(id) {
     var i = B.data.payments.findIndex(function (pp) { return pp.id === id; });
     if (i < 0) return;
-    var pay = B.data.payments[i];
-    (pay.contracts || []).forEach(function (key) {
-      var m = B.data.contracts[key]; if (!m) return;
-      if ((pay.linkedSet || []).indexOf(key) >= 0) { if (m.paymentId === pay.id) delete m.paymentId; return; }
-      if (m.paymentId === pay.id) { m.billed = false; m.billedAt = null; delete m.paymentId; }
-      if ((pay.factorsSet || []).indexOf(key) >= 0) m.factor = null;
-      if ((pay.installedSet || []).indexOf(key) >= 0) { m.installed = false; m.installedAt = null; }
-    });
-    B.data.payments.splice(i, 1);
+    var pay = B.data.payments[i], keys = (pay.contracts || []).slice();
+    if (pay.stmt) pay.stmt.lines.forEach(function (l) { (l.contracts || []).forEach(function (k) { keys.push(k); }); });
+    unbookKeys(keys.filter(function (k) { var m = B.data.contracts[k]; return m && (m.paymentId === pay.id || (pay.contracts || []).indexOf(k) >= 0); }));
+    B.data.payments = B.data.payments.filter(function (x) { return x !== pay; });
     saveData();
     if (!pay.stmt) toast('Zahlung entfernt, die Verträge sind wieder offen.');
   }
 
   /* ---------- commission statements ("Provisions-Gutschrift" PDFs in their own folder) ---------- */
-  var ST = { busy: false, again: false, seen: new Set() };
+  var ST = { busy: false, again: false, seen: new Set(), unknown: {} };
   function dmyToIso(s) { var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(s || ''); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
-  var STMT_LINE = /^(.*?)\s+(\d{5,8})\s+(\S+)\s+(\d{2}\.\d{2}\.\d{4})\s+(\d{2}\.\d{2}\.\d{4})\s+(-?[\d.]+,\d{2})\s+(-?[\d.]+,\d{2})$/;
+  var STMT_LINE = /^(.*?)\s+(\d{5,8})\s+(\S+)\s+(\d{2}\.\d{2}\.\d{4})\s+(\d{2}\.\d{2}\.\d{4})\s+(-?[\d.]+,\d{2}-?)\s*(?:€|EUR)?\s+(-?[\d.]+,\d{2}-?)\s*(?:€|EUR)?$/;
+  function stmtAmt(t) { t = String(t || '').trim(); return /-$/.test(t) ? -parseNum(t.slice(0, -1)) : parseNum(t); }
+  // content fingerprint: the same statement saved again (new file date, no number read) is booked only once
+  function stmtFp(st) { return [st.until || '', st.date || '', (st.lines || []).map(function (l) { return l.custNo + ':' + l.invoice + ':' + round2(l.prov || 0); }).join(',')].join('|'); }
   async function parseStatement(pdf) {
     var st = { no: '', until: '', date: '', total: null, lines: [], marker: false };
     for (var n = 1; n <= Math.min(pdf.numPages, 30); n++) {
@@ -4454,9 +4716,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         if (!st.no && (m = /gutschrift\s*-?\s*nr\.?\s*:?\s*([A-Z]*\d+)/i.exec(t))) st.no = m[1];
         if (!st.until && (m = /bis\s+einschlie(?:ß|ss)lich\s*:?\s*(\d{2}\.\d{2}\.\d{4})/i.exec(t))) st.until = dmyToIso(m[1]);
         if (!st.date && (m = /\bdatum\s*:\s*(\d{2}\.\d{2}\.\d{4})/i.exec(t))) st.date = dmyToIso(m[1]);
-        if ((m = /provisionssumme\s*€?\s*(-?[\d.]+,\d{2})/i.exec(t))) st.total = parseNum(m[1]);
+        if ((m = /provisionssumme\s*(?:€|EUR)?\s*(-?[\d.]+,\d{2}-?)/i.exec(t))) st.total = stmtAmt(m[1]);
         if ((m = STMT_LINE.exec(t))) {
-          st.lines.push({ name: fixEnc(m[1]).trim(), custNo: m[2], invoice: m[3], invDate: dmyToIso(m[4]), amount: parseNum(m[6]), prov: parseNum(m[7]) });
+          st.lines.push({ name: fixEnc(m[1]).trim(), custNo: m[2], invoice: m[3], invDate: dmyToIso(m[4]), amount: stmtAmt(m[6]), prov: stmtAmt(m[7]) });
         }
       });
     }
@@ -4473,7 +4735,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.file.arrayBuffer()), isEvalSupported: false }).promise;
       try { st = await parseStatement(pdf); } finally { try { pdf.destroy(); } catch (e) {} }
     } catch (e) { st = { ok: false, error: String((e && e.message) || e), lines: [] }; }
-    try { await kvSet(ck, st); } catch (e) {}
+    if (!st.error) { try { await kvSet(ck, st); } catch (e) {} }
     return st;
   }
   function statements() {
@@ -4506,7 +4768,32 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         '<button type="button" class="btn small primary" data-act="othersave" data-pp="' + esc(pp.id) + '" data-i="' + idx + '">Ausbuchen</button>' +
         '<button type="button" class="btn small quiet" data-act="othercancel">Abbrechen</button></span>';
     }
-    return '<span class="pill warn">nicht zugeordnet</span> <button type="button" class="linkish small" data-act="otheredit" data-pp="' + esc(pp.id) + '" data-i="' + idx + '">als Sonstige ausbuchen</button>';
+    var at = ' data-pp="' + esc(pp.id) + '" data-i="' + idx + '"';
+    if (l.suggest) {
+      var sg = l.suggest, lab = sg.keys.map(function (k) { var c = B.contracts.find(function (x) { return x.key === k; }); return c ? shortLabel(c) : k.replace(/^[AFH]:/, ''); }).join(' + ');
+      return '<span class="sugg"><span class="pill wait">Vorschlag</span> ' + esc(lab) + (sg.partial ? ' <span class="muted small">(in Teilen bezahlt)</span>' : '') +
+        (sg.factor !== null && sg.factor !== undefined ? ' <span class="muted small">Faktor ' + esc(deNum(sg.factor)) + '</span>' : '') +
+        (sg.alt ? ' <span class="muted small">(' + sg.alt + ' weitere Möglichkeit' + (sg.alt === 1 ? '' : 'en') + ')</span>' : '') +
+        ' <button type="button" class="btn small primary" data-act="sugok"' + at + '>Übernehmen</button><button type="button" class="btn small quiet" data-act="sugno"' + at + '>Passt nicht</button></span>' +
+        '<br>' + lineLinks(pp, l, at);
+    }
+    if (B.assignEdit === k) {
+      var cs = B.contracts.filter(function (c) { return c.custNo === l.custNo && hasProv(calc(c)) && !meta(c).closed; })
+        .sort(function (a, b) { return Math.abs(round2((calc(a).payout || calc(a).prov) - l.prov)) - Math.abs(round2((calc(b).payout || calc(b).prov) - l.prov)); });
+      return '<span class="otheredit"><label class="sr" for="assignSel">Vertrag</label><select id="assignSel" class="txt">' + cs.map(function (c) {
+          var kk = calc(c);
+          return '<option value="' + esc(c.key) + '">' + esc(shortLabel(c) + ' · ' + fmtDate(c.signed) + ' · ' + (kk.payout !== null ? 'Auszahlung ' + eur(kk.payout) : 'Provision ' + eur(kk.prov) + ', Faktor fehlt') + (kk.m.billed ? ' · bezahlt' : '')) + '</option>';
+        }).join('') + '</select>' +
+        '<button type="button" class="btn small primary" data-act="assignsave" data-mode="full"' + at + '>Vertrag ist damit bezahlt</button>' +
+        '<button type="button" class="btn small" data-act="assignsave" data-mode="part"' + at + '>Teilzahlung, Rest bleibt offen</button>' +
+        '<button type="button" class="btn small quiet" data-act="assigncancel">Abbrechen</button></span>';
+    }
+    return '<span class="pill warn">nicht zugeordnet</span> ' + lineLinks(pp, l, at);
+  }
+  function lineLinks(pp, l, at) {
+    var has = B.contracts.some(function (c) { return c.custNo === l.custNo && hasProv(calc(c)); });
+    return (has ? '<button type="button" class="linkish small" data-act="assignedit"' + at + '>Vertrag zuordnen …</button> · ' : '') +
+      '<button type="button" class="linkish small" data-act="otheredit"' + at + '>als Sonstige ausbuchen</button>';
   }
   /* books one statement as a payment: per customer number, the sum of its lines is matched against
      that customer's open contracts (known payout, or provision × 0,6–1,2 when the factor is still open) */
@@ -4516,41 +4803,77 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var pay = { id: 'S' + Date.now() + '-' + Math.floor(Math.random() * 1e6), month: month, date: day,
                 amount: st.total !== null && st.total !== undefined ? st.total : round2(st.lines.reduce(function (a, l) { return a + l.prov; }, 0)),
                 note: 'Provisionsabrechnung' + (st.no ? ' ' + st.no : ''), contracts: [], factorsSet: [], installedSet: [],
-                stmt: { no: st.no, until: st.until, date: st.date, file: f.name, path: f.path || '', key: stmtKey(f), sumOk: st.sumOk, lines: clone(st.lines) } };
+                stmt: { no: st.no, until: st.until, date: st.date, file: f.name, path: f.path || '', key: stmtKey(f), fp: stmtFp(st), total: st.total, sumOk: st.sumOk, lines: clone(st.lines) } };
     pay.stmt.lines.forEach(function (l) { l.matched = false; l.contracts = []; });
     B.data.payments.push(pay);
     markOthers(pay);
     var byNo = groupByCust(pay.stmt.lines);
-    Object.keys(byNo).forEach(function (no) { matchLines(pay, byNo[no]); });
+    Object.keys(byNo).forEach(function (no) { matchLines(pay, byNo[no], 'open'); });
     return pay;
   }
-  // matches statement lines of one customer (summed) against his open contracts and books them on the payment
-  function matchLines(pay, ls, linkBilled) {
+  /* ---------- matching statement lines to contracts ----------
+     Booked automatically only when it is clear: the contract was signed before the invoice, exactly one
+     combination fits, and a factor worked out from the amount is a normal one (0,05 steps).
+     Everything else becomes a suggestion that the user accepts or rejects. */
+  function lineDay(l, pp) { return l.invDate || (pp && (pp.stmt.date || pp.date)) || ''; }
+  function payById(id) { return (B.data.payments || []).find(function (x) { return x.id === id; }) || null; }
+  function isManualPay(id) { var pp = payById(id); return !!pp && !pp.stmt; }
+  function onGrid(f) { return f !== null && f !== undefined && Math.abs(f * 20 - Math.round(f * 20)) < 0.021; }
+  // contract may receive this money: has commission, not closed, signed before the invoice
+  function candOK(c, k, mode, notAfter) {
+    if (!hasProv(k) || k.m.closed) return false;
+    if (notAfter && isoOf(c.signed) > notAfter) return false;
+    if (mode === 'billed') return !!k.m.billed && (!k.m.paymentId || isManualPay(k.m.paymentId));
+    return !k.m.billed && !k.m.paymentId;
+  }
+  // a payment typed in by hand for the same money is replaced by the statement
+  function releaseManual(mp, key, amt) {
+    mp.contracts = (mp.contracts || []).filter(function (k) { return k !== key; });
+    mp.amount = round2((mp.amount || 0) - (amt || 0));
+    if (!mp.contracts.length || mp.amount <= PAY_TOL) {
+      B.data.payments = B.data.payments.filter(function (x) { return x !== mp; });
+      B.replacedManual = (B.replacedManual || 0) + 1;
+    }
+  }
+  function applyMatch(pay, ls, items, factor, partial) {
+    var day = pay.date || isoToday(), when = new Date(day + 'T12:00:00').getTime(), keys = items.map(function (x) { return x.c.key; });
+    ls.forEach(function (l) { l.matched = true; l.contracts = keys.slice(); l.partial = !!partial; delete l.suggest; delete l.ambiguous; });
+    items.forEach(function (x) {
+      var m = meta(x.c);
+      if (m.billed) {
+        var prev = m.paymentId && payById(m.paymentId);
+        if (prev && !prev.stmt) releaseManual(prev, x.c.key, x.k.payout);
+        pay.linkedSet = pay.linkedSet || []; pay.linkedSet.push(x.c.key);
+      } else {
+        if (!x.known && factor !== null && factor !== undefined) { m.factor = factor; m.factorFrom = pay.id; pay.factorsSet.push(x.c.key); }
+        if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
+        m.billed = true; m.billedAt = when;
+      }
+      m.paymentId = pay.id; pay.contracts.push(x.c.key);
+    });
+  }
+  function suggest(ls, pay, items, factor, partial, alt) {
+    var keys = items.map(function (x) { return x.c.key; }), sig = keys.join(',');
+    if (ls.some(function (l) { return (l.suggestNo || []).indexOf(sig) >= 0; })) return false;
+    var gid = 'g' + Math.random().toString(36).slice(2, 9);
+    ls.forEach(function (l) { l.suggest = { gid: gid, keys: keys, factor: factor, partial: !!partial, pay: pay.id, alt: alt || 0 }; });
+    return true;
+  }
+  // lines of one customer (summed) against his contracts: mode 'open' books, 'billed' links contracts ticked by hand
+  function matchLines(pay, ls, mode) {
+    mode = mode === true ? 'billed' : (mode || 'open');
     var no = ls[0] && ls[0].custNo; if (!no) return false;
     var target = round2(ls.reduce(function (a, l) { return a + (l.prov || 0); }, 0));
     if (target <= PAY_TOL) return false;
-    if (linkBilled) {
-      // contract already ticked "Abgerechnet" by hand (no payment linked): only link it, keep everything else
-      var r2 = findCombos(target, pay.month, function (c) { var mm = B.data.contracts[c.key]; return c.custNo === no && mm && mm.billed && !mm.paymentId; }, true);
-      var b2 = r2.results.find(function (x) { return !x.unknown; });
-      if (!b2) return false;
-      ls.forEach(function (l) { l.matched = true; l.contracts = b2.items.map(function (x) { return x.c.key; }); l.ambiguous = r2.results.length > 1; });
-      pay.linkedSet = pay.linkedSet || [];
-      b2.items.forEach(function (x) { meta(x.c).paymentId = pay.id; pay.contracts.push(x.c.key); pay.linkedSet.push(x.c.key); });
-      return true;
-    }
-    var res = findCombos(target, pay.month, function (c) { return c.custNo === no; });
-    var best = res.results[0];
-    if (!best) return false;
-    var day = pay.date || isoToday(), when = new Date(day + 'T12:00:00').getTime();
-    ls.forEach(function (l) { l.matched = true; l.contracts = best.items.map(function (x) { return x.c.key; }); l.ambiguous = res.results.length > 1; });
-    best.items.forEach(function (x) {
-      var m = meta(x.c);
-      if (!x.known && best.factor !== null) { m.factor = best.factor; pay.factorsSet.push(x.c.key); }
-      if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
-      m.billed = true; m.billedAt = when; m.paymentId = pay.id;
-      pay.contracts.push(x.c.key);
-    });
+    var notAfter = ls.map(function (l) { return l.invDate || pay.stmt && pay.stmt.date || pay.date || ''; }).sort().pop();
+    var res = findCombos(target, pay.month, function (c) { return c.custNo === no && candOK(c, calc(c), mode, notAfter); }, mode === 'billed');
+    if (!res.results.length) return false;
+    var known = res.results.filter(function (r) { return !r.unknown; });
+    var best = known.length ? known[0] : res.results[0];
+    var sure = known.length ? known.length === 1 : (res.results.length === 1 && onGrid(best.factor));
+    if (mode === 'billed' && !known.length) sure = false;
+    if (!sure) { suggest(ls, pay, best.items, best.factor, false, res.results.length - 1); return false; }
+    applyMatch(pay, ls, best.items, best.factor, false);
     return true;
   }
   function groupByCust(ls) {
@@ -4558,48 +4881,51 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     ls.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (by[l.custNo] = by[l.custNo] || []).push(l); });
     return by;
   }
-  /* lines that found no contract when the statement was read are tried again whenever something changes
-     (contract read in later, factor or customer number entered, "Abgerechnet" removed …):
-     first per statement, then all open lines of a customer together (payments spread over several statements) */
+  function openLinesByCust(sts) {
+    var by = {};
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other && l.custNo && l.prov > 0) (by[l.custNo] = by[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    Object.keys(by).forEach(function (no) { by[no].sort(function (a, b) { return lineDay(a.l, a.pp).localeCompare(lineDay(b.l, b.pp)); }); });
+    return by;
+  }
+  function daysBetween(a, b) { return Math.abs(new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5; }
+  /* lines without contract are tried again whenever something changes (contract read in later, factor or customer
+     number entered, "Bezahlt" removed …): per statement, then the open lines of a customer from neighbouring statements
+     together, then payments in pieces */
   function rematchStatements() {
     if (!B.data || !B.scanned || !B.contracts.length) return 0;
     var n = 0, sts = statements();
-    sts.forEach(function (pp) {
-      var by = groupByCust(pp.stmt.lines);
-      Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no])) n += by[no].length; });
-    });
-    var all = {};
-    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (all[l.custNo] = all[l.custNo] || []).push({ l: l, pp: pp }); }); });
-    Object.keys(all).forEach(function (no) {
-      var xs = all[no];
-      if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
-      var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
-      if (matchLines(last, xs.map(function (x) { return x.l; }))) n += xs.length;
-    });
-    // still open: maybe the contract was ticked "Abgerechnet" by hand before the statement came in
-    sts.forEach(function (pp) {
-      var by = groupByCust(pp.stmt.lines);
-      Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no], true)) n += by[no].length; });
-    });
-    var all2 = {};
-    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other && l.custNo) (all2[l.custNo] = all2[l.custNo] || []).push({ l: l, pp: pp }); }); });
-    Object.keys(all2).forEach(function (no) {
-      var xs = all2[no];
-      if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
-      var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
-      if (matchLines(last, xs.map(function (x) { return x.l; }), true)) n += xs.length;
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched) delete l.suggest; }); });
+    ['open', 'billed'].forEach(function (mode) {
+      sts.forEach(function (pp) {
+        var by = groupByCust(pp.stmt.lines);
+        Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no], mode)) n += by[no].length; });
+      });
+      // a customer's open lines from several statements together, if they are close in time (max. 4 months)
+      var all = openLinesByCust(sts);
+      Object.keys(all).forEach(function (no) {
+        var xs = all[no];
+        if (xs.length < 2 || xs.length > 6 || new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
+        if (daysBetween(lineDay(xs[0].l, xs[0].pp), lineDay(xs[xs.length - 1].l, xs[xs.length - 1].pp)) > 125) return;
+        var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
+        if (matchLines(last, xs.map(function (x) { return x.l; }), mode)) n += xs.length;
+      });
     });
     n += matchPartialLines(sts);
     return n;
   }
-  /* commission paid in pieces over several statements (e.g. 2.373,14 € in April, 2 × 324,50 € in May):
-     per customer, look for a set of open lines that adds up to the payout of one of his contracts */
-  function subsetFor(lines, target) {
-    var best = null, nodes = 0, n = lines.length, suf = new Array(n + 1).fill(0);
+  /* commission paid in pieces (e.g. 2.373,14 € in April, 2 × 324,50 € in May): up to 4 open lines of the customer,
+     all after signing and within 4 months, that add up to the payout of one contract; booked only if unique */
+  function subsetFor(lines, target, maxSol) {
+    var sols = [], nodes = 0, n = lines.length, suf = new Array(n + 1).fill(0);
     for (var i = n - 1; i >= 0; i--) suf[i] = suf[i + 1] + lines[i].l.prov;
     (function dfs(i, sum, pick) {
-      if (best || ++nodes > 200000) return;
-      if (pick.length && Math.abs(sum - target) <= PAY_TOL) { best = pick.slice(); return; }
+      if (sols.length >= (maxSol || 1) || ++nodes > 200000) return;
+      if (pick.length && Math.abs(sum - target) <= PAY_TOL) {
+        var d0 = lineDay(pick[0].l, pick[0].pp), d1 = lineDay(pick[pick.length - 1].l, pick[pick.length - 1].pp);
+        if (daysBetween(d0, d1) <= 125) sols.push(pick.slice());
+        return;
+      }
+      if (pick.length >= 4) return;
       for (var j = i; j < n; j++) {
         if (sum + suf[j] < target - PAY_TOL) return;
         var v = sum + lines[j].l.prov;
@@ -4607,35 +4933,64 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         pick.push(lines[j]); dfs(j + 1, v, pick); pick.pop();
       }
     })(0, 0, []);
-    return best;
+    return maxSol ? sols : sols[0] || null;
   }
   function matchPartialLines(sts) {
-    var n = 0, by = {};
-    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo && l.prov > 0) (by[l.custNo] = by[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    var n = 0, by = openLinesByCust(sts);
     Object.keys(by).forEach(function (no) {
-      var rest = by[no].sort(function (a, b) { return String(a.l.invDate || a.pp.date).localeCompare(String(b.l.invDate || b.pp.date)); });
-      if (rest.length > 24) return;
-      B.contracts.filter(function (c) { return c.custNo === no; }).map(function (c) { return { c: c, k: calc(c) }; })
-        .filter(function (x) { return hasProv(x.k) && x.k.payout !== null && x.k.payout > PAY_TOL && !x.k.m.paymentId; })
+      var rest = by[no].filter(function (x) { return !x.l.suggest; });
+      if (rest.length < 2 || rest.length > 24) return;
+      B.contracts.filter(function (c) { return c.custNo === no; }).map(function (c) { return { c: c, k: calc(c), known: true }; })
+        .filter(function (x) { return x.k.payout !== null && x.k.payout > PAY_TOL && (candOK(x.c, x.k, 'open') || candOK(x.c, x.k, 'billed')); })
         .sort(function (a, b) { return a.c.signed - b.c.signed; })
         .forEach(function (x) {
-          if (!rest.length) return;
-          var sub = subsetFor(rest, x.k.payout);
-          if (!sub) return;
-          var pay = sub.reduce(function (a, y) { return String(y.pp.month) > String(a.month) ? y.pp : a; }, sub[0].pp);
-          var m = meta(x.c), when = new Date((pay.date || isoToday()) + 'T12:00:00').getTime();
-          if (m.billed) { pay.linkedSet = pay.linkedSet || []; pay.linkedSet.push(x.c.key); }
-          else {
-            if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
-            m.billed = true; m.billedAt = when;
-          }
-          m.paymentId = pay.id; pay.contracts.push(x.c.key);
-          sub.forEach(function (y) { y.l.matched = true; y.l.contracts = [x.c.key]; y.l.partial = sub.length > 1; });
+          var signed = isoOf(x.c.signed);
+          var pool = rest.filter(function (y) { return lineDay(y.l, y.pp) >= signed; });
+          if (pool.length < 2) return;
+          var sols = subsetFor(pool, x.k.payout, 2).filter(function (sub) { return sub.length > 1; });
+          if (!sols.length) return;
+          var sub = sols[0], pay = sub.reduce(function (a, y) { return String(y.pp.month) > String(a.month) ? y.pp : a; }, sub[0].pp);
+          var ls = sub.map(function (y) { return y.l; });
+          if (sols.length > 1 || x.k.m.billed) { suggest(ls, pay, [x], null, true, sols.length - 1); }
+          else { applyMatch(pay, ls, [x], null, true); n += sub.length; }
           rest = rest.filter(function (y) { return sub.indexOf(y) < 0; });
-          n += sub.length;
         });
     });
     return n;
+  }
+  /* taking back: every line and contract that belongs together is released (also lines in other statements),
+     contracts go back to unpaid unless they had been ticked by hand before */
+  function unbookKeys(keys) {
+    var set = new Set(keys), grew = true, sts = statements();
+    while (grew) {
+      grew = false;
+      sts.forEach(function (pp) {
+        pp.stmt.lines.forEach(function (l) {
+          if (!l.matched || !(l.contracts || []).some(function (k) { return set.has(k); })) return;
+          l.contracts.forEach(function (k) { if (!set.has(k)) { set.add(k); grew = true; } });
+        });
+      });
+    }
+    sts.forEach(function (pp) {
+      pp.stmt.lines.forEach(function (l) {
+        if (l.matched && (l.contracts || []).some(function (k) { return set.has(k); })) { l.matched = false; l.contracts = []; delete l.partial; delete l.ambiguous; }
+      });
+    });
+    set.forEach(function (key) {
+      var m = B.data.contracts[key]; if (!m || !m.paymentId) return;
+      var pp = payById(m.paymentId);
+      if (pp) {
+        var linked = (pp.linkedSet || []).indexOf(key) >= 0;
+        if (!linked) {
+          m.billed = false; m.billedAt = null;
+          if ((pp.factorsSet || []).indexOf(key) >= 0) { m.factor = null; delete m.factorFrom; }
+          if ((pp.installedSet || []).indexOf(key) >= 0) { m.installed = false; m.installedAt = null; }
+        }
+        ['contracts', 'linkedSet', 'factorsSet', 'installedSet'].forEach(function (f) { if (Array.isArray(pp[f])) pp[f] = pp[f].filter(function (k) { return k !== key; }); });
+      } else { m.billed = false; m.billedAt = null; }
+      delete m.paymentId;
+    });
+    return set.size;
   }
   function runRematch() {
     var n = 0;
@@ -4664,11 +5019,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         ST.seen.add(key);
         if (statements().some(function (pp) { return pp.stmt.key === key; })) continue;
         var st = await readStatement(f);
-        if (!st.ok) continue;
-        // the same statement saved twice (another file name) is booked only once
+        if (!st.ok) {
+          if (st.error) ST.seen.delete(key);   // could not be read (cloud only?) – try again later
+          ST.unknown[key] = ({ name: f.name, path: f.path || '', reason: st.error ? fileErr({ name: /NotReadable|NotFound/.test(st.error) ? 'NotReadableError' : '', message: st.error })
+            : st.marker ? 'als Provisions-Gutschrift erkannt, aber keine Zeilen gelesen' : 'keine Provisions-Gutschrift erkannt' });
+          continue;
+        }
+        delete ST.unknown[key];
+        // the same statement saved twice (another file name or a new file date) is booked only once
         if (st.no && statements().some(function (pp) { return pp.stmt.no === st.no; })) continue;
+        var fp = stmtFp(st);
+        if (statements().some(function (pp) { return (pp.stmt.fp || stmtFp(pp.stmt)) === fp; })) continue;
         booked.push(bookStatement(st, f));
       }
+      B.provUnknown = files.filter(function (f) { return ST.unknown[stmtKey(f)]; }).map(function (f) { return ST.unknown[stmtKey(f)]; });
     } catch (e) { console.warn(e); }
     ST.busy = false;
     B.provFailed = failed;
@@ -4893,6 +5257,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<label class="fld"><span>Betrag (€)</span><input id="payAmount" class="txt big" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 2.694,56" value="' + esc(p.amount === null || p.amount === undefined ? '' : deNum(p.amount.toFixed(2))) + '"></label>' +
       '<label class="fld"><span>Abrechnungsmonat</span><input id="payMonth" class="txt" type="month" value="' + esc(p.month || curMonth()) + '"></label>' +
       '<label class="fld grow2"><span>Notiz (optional)</span><input id="payNote" class="txt" type="text" autocomplete="off" placeholder="z. B. Gutschrift Oktober" value="' + esc(p.note || '') + '"></label>' +
+      '<label class="fld grow2"><span>Nur diese Kunden (optional, Name oder KD-Nr., mit Komma trennen)</span><input id="payCust" class="txt" type="text" autocomplete="off" placeholder="z. B. Müller, 1050002" value="' + esc(p.cust || '') + '"></label>' +
       '<button type="button" class="btn" data-act="payonly">Nur eintragen</button><button type="button" class="btn primary" data-act="paysearch">Passende Verträge suchen</button></div></div>';
     if (p.result) {
       var r = p.result;
@@ -4909,7 +5274,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
             '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Datum</th><th>Kunde</th><th>Angebot</th><th class="num">Provision</th><th class="num">Faktor</th><th class="num">Auszahlung</th></tr></thead><tbody>' +
             res.items.map(function (x) { return payRow(x, res.factor); }).join('') + '</tbody></table></div></div>';
         });
-        if (r.more) h += '<p class="sub">Es gibt ' + r.more + ' weitere mögliche Kombinationen. Je mehr Faktoren eingetragen sind, desto eindeutiger wird die Suche.</p>';
+        if (r.more) h += '<p class="sub">' + (r.more > 30 ? '<strong>Sehr viele Kombinationen passen (' + r.more + ' weitere).</strong> Die Vorschläge oben sind deshalb unsicher. Trag oben unter „Nur diese Kunden“ die Kunden aus der Abrechnung ein, dann wird die Suche eindeutig.'
+          : 'Es gibt ' + r.more + ' weitere mögliche Kombinationen. Je mehr Faktoren eingetragen sind, desto eindeutiger wird die Suche.') + '</p>';
         h += '<p class="sub"><button type="button" class="linkish" data-act="paysave">Keiner passt: Zahlung ohne Zuordnung speichern</button></p>';
       }
     }
@@ -4957,7 +5323,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var amt = parseNum($('#payAmount').value);
       if (amt === null || isNaN(amt) || amt <= 0) { toast('Bitte den erhaltenen Betrag eintragen, z. B. 2.694,56.'); return; }
       readPayForm(amt);
-      B.pay.result = findCombos(B.pay.amount, B.pay.month);
+      B.pay.cust = (($('#payCust') || {}).value || '').trim();
+      var toks = B.pay.cust.toLowerCase().split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      B.pay.result = findCombos(B.pay.amount, B.pay.month, toks.length ? function (c) {
+        var nm = String(c.custLabel || c.custName || '').toLowerCase();
+        return toks.some(function (t) { return (c.custNo && c.custNo.indexOf(t) === 0) || nm.indexOf(t) >= 0; });
+      } : null);
       renderBiz();
       return;
     }
@@ -4998,6 +5369,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var until = ($('#otherUntil') || {}).value, lab2 = (($('#otherBulkLabel') || {}).value || '').trim() || 'Sonstige';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '')) { toast('Bitte zuerst ein Datum wählen.'); return; }
       B.otherUntil = until; B.otherLast = lab2;
+      backupNow('vor-sammel-ausbuchen');
       var om2 = otherMap(), cnt = 0, tot = 0;
       statements().forEach(function (pp) {
         if (String(pp.stmt.date || pp.date || '') > until) return;
@@ -5008,6 +5380,59 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       toast(cnt ? cnt + (cnt === 1 ? ' Position' : ' Positionen') + ' (' + eur(round2(tot)) + ') als „' + lab2 + '“ ausgebucht.' : 'Bis zu diesem Datum gibt es keine Zahlungen ohne Zuordnung.', { ms: 6000 });
       return;
     }
+    if (act === 'sugok' || act === 'sugno') {
+      var fl0 = findLine(b.dataset.pp, Number(b.dataset.i)); if (!fl0 || !fl0.l.suggest) return;
+      var sg = fl0.l.suggest, grp = [];
+      statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (l.suggest && l.suggest.gid === sg.gid) grp.push(l); }); });
+      if (act === 'sugno') {
+        grp.forEach(function (l) { l.suggestNo = (l.suggestNo || []).concat(sg.keys.join(',')); delete l.suggest; });
+        saveData(); renderBiz(); renderCustomers(); toast('Vorschlag verworfen.'); return;
+      }
+      var items = sg.keys.map(function (k) { var c = B.contracts.find(function (x) { return x.key === k; }); if (!c) return null; var kk = calc(c); return { c: c, k: kk, known: kk.payout !== null }; }).filter(Boolean);
+      if (!items.length) return;
+      backupNow('vor-vorschlag');
+      applyMatch(payById(sg.pay) || fl0.pp, grp, items, sg.factor, sg.partial);
+      items.forEach(function (x) { delete meta(x.c).factorFrom; });   // confirmed by the user
+      saveData(); renderBiz(); renderCustomers();
+      toast('Zugeordnet: ' + items.map(function (x) { return shortLabel(x.c); }).join(' + ') + '.'); return;
+    }
+    if (act === 'assignedit') { B.assignEdit = b.dataset.pp + ':' + b.dataset.i; B.otherEdit = null; renderBiz(); return; }
+    if (act === 'assigncancel') { B.assignEdit = null; renderBiz(); return; }
+    if (act === 'assignsave') {
+      var fl1 = findLine(b.dataset.pp, Number(b.dataset.i)), sel = $('#assignSel'); if (!fl1 || !sel) return;
+      var ac = B.contracts.find(function (x) { return x.key === sel.value; }); if (!ac) return;
+      var ak = calc(ac), am = meta(ac);
+      if (fl1.l.suggest) delete fl1.l.suggest;
+      if (b.dataset.mode === 'part') {
+        fl1.l.matched = true; fl1.l.contracts = [ac.key]; fl1.l.partial = true;
+        toast(eur(fl1.l.prov) + ' als Teilzahlung zu ' + shortLabel(ac) + ' gebucht. Der Vertrag bleibt offen.', { ms: 5000 });
+      } else {
+        var before = 0;
+        statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (l !== fl1.l && l.matched && (l.contracts || []).indexOf(ac.key) >= 0) before += l.prov || 0; }); });
+        var factor = ak.payout === null && ak.prov > 0 ? Math.round(((before + fl1.l.prov) / ak.prov) * 1000) / 1000 : null;
+        if (am.paymentId && !am.billed) delete am.paymentId;
+        applyMatch(fl1.pp, [fl1.l], [{ c: ac, k: ak, known: ak.payout !== null }], factor, before > 0);
+        delete am.factorFrom;
+        toast(shortLabel(ac) + ' ist bezahlt' + (factor !== null ? ' (Faktor ' + deNum(factor) + ' eingetragen)' : '') + '.', { ms: 5000 });
+      }
+      B.assignEdit = null; saveData(); renderBiz(); renderCustomers(); return;
+    }
+    if (act === 'factorok') { var fc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (fc) { delete meta(fc).factorFrom; saveData(); renderBiz(); toast('Faktor bestätigt.'); } return; }
+    if (act === 'closedclear') { var cc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (cc) { var cm = meta(cc); delete cm.closed; delete cm.closedBilled; saveData(); renderBiz(); renderCustomers(); toast('Erledigt-Vermerk entfernt.'); } return; }
+    if (act === 'restore') {
+      armConfirm(b, 'Wirklich wiederherstellen?', function () {
+        restoreBackup(b.dataset.v).then(function () { B.backups = null; toast('Sicherung ' + b.dataset.v + ' wiederhergestellt.', { ms: 6000 }); })
+          .catch(function (e) { toast('Wiederherstellen fehlgeschlagen (' + (e.message || e) + ').', { ms: 6000 }); });
+      });
+      return;
+    }
+    if (act === 'backupnow') { backupNow('von-hand').then(function () { B.backups = null; renderBiz(); toast('Sicherung angelegt.'); }); return; }
+    if (act === 'dataexport') {
+      var blob = new Blob([JSON.stringify(Object.assign({ app: 'Unterschriftenmappe', version: 1, exported: new Date().toISOString(), rulesVersion: 5, kiVersion: 2 }, dataPayload()), null, 2)], { type: 'application/json' });
+      var u = URL.createObjectURL(blob), a2 = document.createElement('a'); a2.href = u; a2.download = 'Unterschriftenmappe-Daten_' + isoToday() + '.json'; document.body.appendChild(a2); a2.click(); a2.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 60000); return;
+    }
+    if (act === 'dataretry') { B.data = null; B.scanned = false; scanContracts(); return; }
     if (act === 'closeedit') { B.closeEdit = b.dataset.id; renderBiz(); var cr = $('#closeReason'); if (cr) { cr.focus(); cr.select(); } return; }
     if (act === 'closecancel') { B.closeEdit = null; renderBiz(); return; }
     if (act === 'closesave') {
@@ -5045,7 +5470,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       return;
     }
     if (act === 'payundo') {
-      armConfirm(b, 'Wirklich aufheben?', function () { undoPayment(b.dataset.id); renderBiz(); renderCustomers(); });
+      armConfirm(b, 'Wirklich aufheben?', function () { backupNow('vor-aufheben'); undoPayment(b.dataset.id); renderBiz(); renderCustomers(); });
       return;
     }
     if (act === 'linkpick') { B.linkPick = B.linkPick === b.dataset.key ? null : b.dataset.key; B.linkQ = ''; renderBiz(); var ls = $('#linkSearch'); if (ls) ls.focus(); return; }
@@ -5108,13 +5533,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else if (act === 'selnone') { B.sel = new Set(); renderBiz(); }
     else if (act === 'bulkset') {
       if (!B.sel.size) { toast('Erst Verträge auswählen.'); return; }
+      backupNow('vor-mehrfachauswahl');
       var bf = b.dataset.f, bv = b.dataset.v === '1', nn = 0;
       B.contracts.forEach(function (c) {
         if (!B.sel.has(c.key)) return;
         var mm = meta(c);
         if (!!mm[bf] === bv) return;
         mm[bf] = bv; mm[bf + 'At'] = bv ? Date.now() : null; nn++;
-        if (bf === 'billed' && !bv) delete mm.legacy;
+        if (bf === 'billed' && !bv) { delete mm.legacy; delete mm.closed; delete mm.closedBilled; if (mm.paymentId) unbookKeys([c.key]); }
       });
       saveData(); B.sel = new Set();
       toast(nn + (nn === 1 ? ' Vertrag ' : ' Verträge ') + (bf === 'billed' ? (bv ? 'als abgerechnet markiert.' : 'wieder offen.') : 'als installiert markiert.'));
@@ -5127,6 +5553,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var hits = B.contracts.filter(function (c) { return isoOf(c.signed) <= until && !meta(c).billed; });
       if (!hits.length) { toast('Bis zu diesem Datum ist schon alles abgehakt.'); return; }
       armConfirm(b, hits.length + (hits.length === 1 ? ' Vertrag' : ' Verträge') + ' abhaken?', function () {
+        backupNow('vor-altbestand');
         hits.forEach(function (c) { var mm = meta(c); mm.billed = true; mm.billedAt = Date.now(); mm.legacy = true; });
         saveData(); toast(hits.length + (hits.length === 1 ? ' Vertrag' : ' Verträge') + ' bis ' + isoToDmy(until) + ' als abgerechnet abgehakt. Einzelne kannst du wieder aufmachen.', { ms: 6000 });
         rerender();
@@ -5138,7 +5565,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (c) openEntry({ handle: c.file.handle, name: c.file.name });
     } else if (act === 'addrule') { rules.splice(Math.max(0, rules.length - 3), 0, { sec: 'monthly', match: '', type: 'mult', value: 6 }); saveData(); rerender(); }
     else if (act === 'resetrules') {
-      armConfirm(b, 'Wirklich zurücksetzen?', function () { B.data.rules = clone(DEFAULT_RULES); saveData(); rerender(); toast('Standardregeln wiederhergestellt.'); });
+      armConfirm(b, 'Wirklich zurücksetzen?', function () { backupNow('vor-regeln-zuruecksetzen'); B.data.rules = clone(DEFAULT_RULES); saveData(); rerender(); toast('Standardregeln wiederhergestellt.'); });
     } else if (act === 'delrule') { rules.splice(idx, 1); saveData(); rerender(); }
     else if (act === 'addkiv') { B.data.ki.variants.push({ match: '', price: B.data.ki.tiers[0] }); saveData(); rerender(); }
     else if (act === 'delkiv') { B.data.ki.variants.splice(idx, 1); saveData(); rerender(); }
@@ -5157,6 +5584,18 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   bizEl.addEventListener('change', function (e) {
     var t = e.target;
     if (t.id === 'yearSel') { B.year = Number(t.value); B.sel = new Set(); rerender(); return; }
+    if (t.id === 'dataImport' && t.files && t.files[0]) {
+      t.files[0].text().then(function (txt) {
+        var d = JSON.parse(txt);
+        if (!d || typeof d !== 'object' || !d.contracts) throw new Error('keine Datendatei der Unterschriftenmappe');
+        return backupNow('vor-import').then(function () {
+          B.data = emptyData(); applyDataFile(d); B.dataOk = true; B.dataErr = null; B.base = clone(dataPayload());
+          return readDataFile().then(function (cur) { B.rev = cur.state === 'ok' ? (cur.d.rev || null) : null; B.fileMod = cur.state === 'ok' ? cur.mod : null; });
+        });
+      }).then(function () { saveData(); applyManualNumbers(); renderBiz(); renderCustomers(); toast('Daten importiert. Der vorherige Stand ist gesichert.', { ms: 6000 }); })
+        .catch(function (err) { toast('Import fehlgeschlagen (' + (err.message || err) + ').', { ms: 6000 }); });
+      return;
+    }
     if (t.id === 'openFrom') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(t.value)) return;
       B.data.settings = B.data.settings || {}; B.data.settings.openFrom = t.value; saveData(); rerender(); return;
@@ -5227,7 +5666,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       m.existing = t.checked;
     } else if (f === 'installed' || f === 'billed') {
       m[f] = t.checked; m[f + 'At'] = t.checked ? Date.now() : null;
-      if (f === 'billed' && !t.checked) { delete m.legacy; delete m.closed; delete m.closedBilled; }
+      if (f === 'billed' && !t.checked) {
+        delete m.legacy; delete m.closed; delete m.closedBilled;
+        if (m.paymentId) { var wasSt = stmtOf(m); unbookKeys([c.key]); if (wasSt) toast('Zuordnung zur Abrechnung ' + (wasSt.no || wasSt.file) + ' gelöst – die Zeilen sind wieder offen.', { ms: 5000 }); }
+      }
     } else if (f === 'factor' || f === 'provOverride') {
       var v = parseNum(t.value);
       if (v !== null && (isNaN(v) || v < 0 || (f === 'factor' && v > 5))) {
@@ -5235,6 +5677,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         t.value = m[f] === null || m[f] === undefined ? '' : deNum(m[f]); return;
       }
       m[f] = v === null ? null : round2(v * (f === 'factor' ? 1 : 1));
+      if (f === 'factor') delete m.factorFrom;
       if (f === 'factor' && v !== null) m.factor = Math.round(v * 1000) / 1000;
     } else return;
     saveData(); rerender();
