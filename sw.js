@@ -1,7 +1,7 @@
 /* Offline-Speicher der Unterschriftenmappe.
    Bei jeder Änderung an den App-Dateien VERSION hochzählen (v1 -> v2 ...),
    damit die iPads die neue Fassung abholen. */
-const VERSION = 'v45';
+const VERSION = 'v46';
 const CACHE = 'unterschriftenmappe-' + VERSION;
 
 const CORE = [
@@ -22,7 +22,7 @@ const CORE = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(CORE);
+    await cache.addAll(CORE.map((u) => new Request(u, { cache: 'reload' })));
     await self.skipWaiting();
   })());
 });
@@ -49,7 +49,8 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      const fromCache = async () => (await cache.match(req, { ignoreSearch: true })) || (await cache.match('./index.html')) || (await cache.match('./'));
+      // the newest page is stored as ./index.html; ask for it first (the start URL ./ may still hold the installed copy)
+      const fromCache = async () => (await cache.match('./index.html')) || (await cache.match(req, { ignoreSearch: true })) || (await cache.match('./'));
       try {
         const net = fetch(req).then(async (res) => {
           if (res.ok && !res.redirected) await cache.put('./index.html', res.clone());

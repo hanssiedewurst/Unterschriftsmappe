@@ -52,11 +52,13 @@ Danach läuft die App auch ohne Netz, zum Beispiel beim Kunden im Funkloch.
    - Eigene Felder lassen sich verschieben (ziehen) und über den blauen Punkt breiter machen. Nach dem Verschieben erscheinen **Bearbeiten** und **Entfernen**.
 6. **Speichern** → **Sichern oder teilen** → **In Dateien sichern** oder direkt per Mail verschicken. Unterschriften und Feldinhalte werden dabei fest ins PDF übernommen.
 
+**Nicht gesichert?** Die App merkt sich, ob das unterschriebene PDF wirklich gesichert oder geteilt wurde. Schließt man das Fenster „PDF ist fertig“ ohne zu sichern, erscheint ein Hinweis, und **Leeren** fragt „Nicht gesichert! Trotzdem leeren?“. Außerdem legt die App während der Arbeit alle paar Sekunden einen Entwurf auf dem iPad ab (nur auf dem Gerät, kein Upload). Wird die App unterbrochen oder von iPadOS beendet, bietet sie beim nächsten Öffnen **Wiederherstellen** an.
+
 Unter **Seiten ordnen** lässt sich die Reihenfolge ändern, und überflüssige Seiten lassen sich entfernen.
 
 **Kopie an den Kunden:** Nach dem Speichern eines unterschriebenen Vertrags erscheint im Fenster „PDF ist fertig“ (am PC: „Gespeichert in …“) das Feld **Kopie an den Kunden**. Mailadresse eintragen → **Kopie per Mail senden**. Auf dem iPad öffnet sich das Teilen-Menü mit vorbereitetem Betreff und Text, die Adresse liegt in der Zwischenablage und wird in Mail bei „An“ eingefügt. Am PC öffnet sich das Mailprogramm, das PDF wird heruntergeladen und als Anhang eingefügt. Die Adresse merkt sich die App pro Angebot auf dem Gerät. Steht eine Kundenadresse im PDF, wird sie vorgeschlagen. Eine Kopie beim Kunden ist der beste Beleg, falls später jemand bestreitet, was unterschrieben wurde.
 
-**Für Salesforce:** Im selben Fenster liest die App aus dem gespeicherten PDF Kunde, Kundennummer, Angebot, **MRR (monatlich)**, Einmalbetrag, Dienstleistungen, Laufzeit und Module. Der MRR ist der Monatsbetrag **ohne** Nutzerlizenzen („App aktive Mitarbeiter“, „PersonalManager aktive Mitarbeiter“), weil die monatlich änderbar sind. Sie stehen getrennt als „Nutzerlizenzen (flexibel)“. Welche Positionen nicht zum MRR zählen, lässt sich unter **Regeln → MRR für Salesforce** einstellen.
+**Für Salesforce:** Im selben Fenster liest die App aus dem gespeicherten PDF Kunde, Kundennummer, Angebot, **MRR (monatlich)**, Einmalbetrag, Dienstleistungen, Laufzeit und Module. Der MRR ist der Monatsbetrag **ohne** Nutzerlizenzen („App aktive Mitarbeiter“, „PersonalManager aktive Mitarbeiter“), weil die monatlich änderbar sind. Sie stehen getrennt als „Nutzerlizenzen (flexibel)“. Welche Positionen nicht zum MRR zählen, lässt sich unter **Provision → Einstellungen → MRR für Salesforce** einstellen.
 - **Daten kopieren** legt alles als Text in die Zwischenablage, zum Einfügen in die Verkaufschance.
 - **An Salesforce senden** schickt das PDF mit diesen Daten an deine persönliche „E-Mail an Salesforce“-Adresse (in Salesforce unter *Einstellungen → E-Mail → Meine E-Mail an Salesforce*). Die Adresse trägt man einmal ein, die App merkt sie sich pro Gerät. Auf dem iPad liegt sie beim Senden in der Zwischenablage und wird in Mail bei „An“ eingefügt.
 - Am PC setzt „Kopie an den Kunden“ die Salesforce-Adresse automatisch in BCC. So landet die Kundenmail mit Vertrag direkt beim Kontakt in Salesforce.
@@ -107,26 +109,72 @@ Auf dem iPad gibt es diese Liste nicht, Safari erlaubt keinen dauerhaften Ordner
 
 Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene aus, also auch die vom iPad, sobald sie dort liegen.
 
-**Kunden-Ordner:** In der Seitenleiste unter **Kunden** steht jeder Kunde mit seinen Verträgen: *Kunde › Angebot › Provision & Status / PDF ansehen*. Kunde, Kundennummer, Adresse, Angebotsnummer, Datum, Laufzeit und alle Positionen kommen direkt aus dem Angebots-PDF. Die Kundennummer nimmt die App aus „Kunden Nr.“ im PDF, sonst aus der Zahl vor dem „_“ in der Angebotsnummer (1006213_4216 → 1006213). Verträge mit derselben Kundennummer landen beim selben Kunden. In der Kundenübersicht steht die Kundennummer oben rechts mit einem Knopf **Kopieren**. Wurde keine gefunden, steht dort ein Feld zum Eintragen; über **Ändern** lässt sich eine Nummer auch korrigieren. Die eingetragene Nummer gilt für alle Verträge des Kunden. Passen beide Nummern nicht zusammen, wird der Vertrag mit „prüfen“ markiert.
+**Kunden-Ordner:** In der Seitenleiste unter **Kunden** steht jeder Kunde mit seinen Verträgen: *Kunde › Angebot › Provision & Status / PDF ansehen*. Kunde, Kundennummer, Adresse, Angebotsnummer, Datum, Laufzeit und alle Positionen kommen direkt aus dem Angebots-PDF. Die Kundennummer nimmt die App aus „Kunden Nr.“ im PDF, sonst aus der Zahl vor dem „_“ in der Angebotsnummer (1006213_4216 → 1006213). Verträge mit derselben Kundennummer landen beim selben Kunden. In der Kundenübersicht steht die Kundennummer oben rechts mit einem Knopf **Kopieren**. Wurde keine gefunden, steht dort ein Feld zum Eintragen; über **Ändern** lässt sich eine Nummer auch korrigieren. Die eingetragene Nummer gilt für alle Verträge des Kunden. Passen beide Nummern nicht zusammen, wird der Vertrag mit „prüfen“ markiert. Auch den **Kundennamen** kannst du auf der Kundenseite über **Name ändern** selbst eintragen. Wurde keiner erkannt, erscheint das Feld direkt. Der eingetragene Name gilt für alle Verträge des Kunden und geht dem Namen aus dem PDF vor, **Name aus dem PDF verwenden** nimmt ihn wieder zurück.
 
-**Provision:** Der Knopf **Provision** oben öffnet die Übersicht. Oben steht auf allen Provisionsseiten dieselbe Leiste: **Übersicht · Offen · Teilzahlungen · Jahresübersicht · Module · Regeln**, rechts **Zahlung eintragen**. Die Zahl bei *Offen* sind die offenen Verträge, die rote Zahl bei *Teilzahlungen* die auffälligen Kunden.
+**Provision:** Der Knopf **Provision** oben öffnet den Bereich, die rote Zahl daran sind die Punkte unter *Zu erledigen*. Auf allen Provisionsseiten steht dieselbe Leiste: **Zu erledigen · Übersicht · Offen · Zahlungen · Jahr · Module · Einstellungen**, rechts das Suchfeld und „Gespeichert …“. Die Begriffe sind überall gleich: **Bezahlt** (Provision kam bzw. ist abgehakt), **Unbezahlt**, **Eingegangen** (Geld aus Abrechnungen), **Faktor fehlt**.
 
-- Kacheln: Provision, Auszahlung (Faktor bekannt), Faktor offen, Noch nicht abgerechnet, Eingegangen
-- Monatsgruppen nach Unterschriftsdatum; fehlen in einem Monat alle Faktoren, steht dort „Faktor offen“ statt 0,00 €
-- pro Vertrag: Provision, **Faktor** (zum Eintragen, sobald er bekannt ist), Auszahlung = Provision × Faktor
-- Häkchen **Installiert** und **Abgerechnet** (mit Datum)
-- Vermerk *Faktor offen*, und *prüfen*, wenn die gelesenen Positionen nicht zur Gesamtsumme im Angebot passen. Das gilt nur für Bereiche, die Provision bringen (standardmäßig die monatlichen Positionen). Weicht nur die Summe bei Einmalig oder Dienstleistung ab, steht im Vertrag ein Hinweis, aber kein „prüfen“.
-- **Verträge ohne Provision** (z. B. nur Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und dem Grund statt mit 0,00 €. Sie zählen nicht als „Faktor offen“ oder „offen“ und erscheinen nicht unter *Nicht abgerechnet*.
-- Konnte die App aus einem Vertrag keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“. Der Filter **Prüfen** zeigt alle Verträge, die einen Blick brauchen.
-- **CSV** öffnet sich direkt in Excel
+**Suchen:** Strg+K oder „/“ springt ins Suchfeld. Gesucht wird in Kundennamen, Kundennummern, Adressen, Angebotsnummern, Rechnungsnummern und Beträgen aus Abrechnungen. Enter öffnet den ersten Treffer. Der Zurück-Knopf des Browsers bzw. der Maus springt zur vorigen Ansicht und an dieselbe Stelle.
+
+**Zu erledigen:** Eine Liste mit allem, was gerade einen Blick braucht, Wichtigstes oben: überfällige Provisionen, Zahlungen ohne Vertrag, Vorschläge zum Bestätigen, errechnete Faktoren zum Bestätigen, fehlende Faktoren für bald fällige Verträge, „Installation unklar“, Datum prüfen, nicht erkannte Dateien, auffällige Teilzahlungen. Meist lässt sich der Punkt direkt in der Zeile erledigen. **später** blendet einen Punkt 14 Tage aus. Nach neuen Abrechnungen erscheint oben ein Hinweis („Neu: Abrechnung …, 5 von 7 Positionen zugeordnet“) mit **Jetzt klären**.
+
+**Übersicht:** Alle Verträge, gruppiert nach Unterschriftsmonat. Zeitraum *Letzte 12 Monate* (Standard), ein Jahr oder *Alle Jahre*.
+- Drei Kacheln zum Anklicken: **Auszahlung**, **Unbezahlt**, **Eingegangen**. Ein Klick filtert die Liste.
+- Filter *Alle / Unbezahlt / Bezahlt / Faktor fehlt / Prüfen*, Sortierung nach Datum, Kunde oder Provision.
+- Pro Vertrag: Kunde und Angebot, Provision, **Faktor** (zum Eintragen), Auszahlung = Provision × Faktor, Status (installiert / bezahlt). Enter oder Pfeiltasten im Faktorfeld springen zum nächsten Vertrag. Ein ungültiger Faktor wird rot markiert und nicht gespeichert.
+- Wie viel es ohne Rabatt gewesen wäre, steht als Hinweis unter den Beträgen.
+- **Verträge ohne Provision** (Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und Grund statt 0,00 €. Konnte die App keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“.
+- **Mehrere markieren** zeigt Auswahlkästchen, um viele Verträge auf einmal als installiert oder bezahlt abzuhaken.
+- **CSV** (öffnet sich in Excel, mit MRR, Laufzeit und Modulen) und **Drucken**.
 
 In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provision, dazu ein Notizfeld. Das **Unterschriftsdatum** lässt sich dort ändern. Normalerweise kommt es aus dem Dateinamen (…_unterschrieben_2026-11-20.pdf). Fehlt es dort, z. B. bei Scans, nimmt die App das Dateidatum und schreibt „bitte prüfen“ dazu. Liegt eine Rechnung aus einer Provisionsabrechnung, die diesem Vertrag zugeordnet ist, vor dem Unterschriftsdatum, steht beim Vertrag **Datum prüfen**, mit Knopf zum Übernehmen des Angebotsdatums, wenn das passt. Mit dem Schalter **Nach Regeln / Manuell / Keine** setzt du die Provision eines Vertrags auf einen eigenen Betrag oder auf 0 €. In der Übersicht steht dann „manuell“ bzw. „keine Provision“.
+
+**Verlauf:** In der Vertragsansicht steht unten, wer wann was geändert hat (Faktor, installiert, bezahlt, Zuordnung, Datum, Notiz …), auch Änderungen durch automatische Zuordnung.
+
+**Ist kein Vertrag:** Liegt im Ordner ein PDF, das kein Vertrag ist, in der Vertragsansicht auf **Ist kein Vertrag – ausblenden** klicken. Es zählt dann nirgends mehr mit. Unter *Alle Dateien anzeigen* lässt es sich wieder einblenden.
+
+**Offen:** Alle unbezahlten Verträge ab dem Stichtag (siehe Einstellungen), aufgeteilt in:
+- **Überfällig:** Die Provision hätte laut Ablauf (Installation + 2 Monate) schon in der letzten eingelesenen Abrechnung kommen müssen. Maßgeblich ist die neueste Abrechnung, nicht das heutige Datum, damit eine spät eingelesene Abrechnung keinen falschen Alarm auslöst.
+- **Fällig mit der nächsten Abrechnung**, **Kommt noch**, **Noch nicht installiert** und **Installation unklar** (unterschrieben vor mehr als 8 Wochen, noch nicht als installiert markiert).
+- **Teilweise bezahlt:** Kunden, für die schon Provision kam, aber deutlich weniger als erwartet. Auffällig ab 100 € Differenz und 2 Monaten ohne Zahlung (einstellbar).
+- **Zahlungen ohne Zuordnung**, neueste zuerst, und die Summen der als Sonstige ausgebuchten Zeilen.
+- Fehlt der Faktor, schätzt die App die Auszahlung mit deinem Ø-Faktor (gewichtet nach Provision) und schreibt „geschätzt“ dazu.
+- Die Kacheln oben springen zum jeweiligen Abschnitt.
+
+**Reklamation:** Unter *Offen → Überfällig* die Verträge anhaken und **Reklamation erstellen** wählen. Die App baut eine Liste (Kunde, Kundennummer, Angebot, Unterschrieben, Installiert, erwartet, Betrag) als Text zum Kopieren oder direkt als E-Mail, außerdem als CSV und zum Drucken. **Als reklamiert vermerken** setzt beim Vertrag das Datum. Danach steht er 4 Wochen nicht mehr unter *Zu erledigen*.
+
+**Ohne Zahlung erledigen:** Kommt für einen Vertrag keine oder nicht die volle Provision mehr (storniert, vor der Installation gekündigt, anders verrechnet …), unter **Offen**, im Vertrag unter *Status* oder bei *Teilweise bezahlt* eine **Begründung** eintragen und auf **Erledigt** klicken. Die Begründung ist Pflicht, frühere Begründungen werden vorgeschlagen. Der Vertrag gilt dann als bezahlt, steht mit „erledigt: Begründung“ in der Übersicht und zählt nicht mehr bei *Offen* und *Erwartet*. **wieder öffnen** im Vertrag macht es rückgängig, direkt danach geht es auch über **Rückgängig** in der Meldung.
+
+**Zahlungen:** Alle eingelesenen Provisionsabrechnungen und von Hand eingetragenen Zahlungen, neueste oben, mit Anzahl zugeordneter Positionen. Ein Klick auf eine Abrechnung zeigt jede Zeile mit dem zugeordneten Vertrag. Dort lässt sich eine einzelne Zuordnung lösen. Ergibt die Summe der gelesenen Zeilen nicht den Gesamtbetrag der Gutschrift, steht ein Warnhinweis dabei. Dateien im Abrechnungsordner, die die App nicht als Gutschrift erkennt, stehen ebenfalls hier. **Neu zuordnen** macht die Zuordnung einer Gutschrift rückgängig und gleicht neu ab. **Zahlung eintragen** ist für Zahlungen ohne Gutschrift-PDF.
+
+**Provisionsabrechnungen automatisch zuordnen:** Einmal den Ordner mit den Provisions-Gutschriften wählen, beim Einrichten („Provisionsabrechnungen (optional)“) oder in der Provisionsübersicht über **Ordner wählen**. Die App braucht dafür nur Leserechte. Jede neue Gutschrift (PDF mit „Provisions-Gutschrift“, Zeilen mit Kunde, Kundennummer, Rechnung, Datum, Betrag, Provision) liest sie automatisch ein: beim Öffnen, beim Zurückwechseln zur App und bei offener App jede Minute.
+- Pro Kundennummer werden die Provisionszeilen mit den offenen Verträgen dieses Kunden abgeglichen. **Automatisch gebucht wird nur, wenn es genau eine passende Lösung gibt** und der Faktor bekannt ist oder sich ein runder Faktor (in 0,05-Schritten) ergibt. Passende Verträge werden als bezahlt abgehakt, „Installiert“ wird eingetragen.
+- Ein aus der Abrechnung errechneter Faktor ist markiert und steht unter *Zu erledigen* mit **Bestätigen**, bis du ihn einmal angesehen hast.
+- **Vorschläge:** Gibt es mehrere mögliche Lösungen oder einen krummen Faktor, bucht die App nichts, sondern zeigt bei der Zeile einen Vorschlag („passt zu Angebot … mit Faktor …“) mit **Übernehmen** oder **Nein**.
+- **Vertrag zuordnen …:** Bei jeder Zeile ohne Zuordnung lässt sich der Vertrag von Hand wählen, als volle Zahlung oder als Teilzahlung.
+- Jede Gutschrift wird nur einmal gebucht, auch unter anderem Dateinamen. Beträge mit „€“, „EUR“ oder nachgestelltem Minus werden gelesen.
+- **Automatischer Nachabgleich:** Positionen ohne Vertrag versucht die App bei jeder Änderung erneut zuzuordnen, z. B. wenn der Vertrag später im Ordner landet, ein Faktor eingetragen oder „Bezahlt“ entfernt wird. Wird „Bezahlt“ bei einem über eine Abrechnung gebuchten Vertrag entfernt, löst die App die Verknüpfung zu allen Zeilen dieses Vertrags.
+- **In Teilen bezahlt:** Kommt die Provision verteilt über mehrere Abrechnungen, sucht die App unter den offenen Zeilen des Kunden (höchstens 4 Zeilen innerhalb von gut 4 Monaten) die, die zusammen die Auszahlung ergeben.
+- **Als Sonstige ausbuchen:** Gehört eine Zahlung zu keinem Vertrag (z. B. alte Provision für Datenbanken), bei der Zeile „als Sonstige ausbuchen“ klicken und die Art eintragen. Unter *Offen* gibt es zusätzlich „Alte Zeilen gesammelt als Sonstige ausbuchen …“. Ausgebuchte Zeilen zählen weiter als eingegangen, werden aber nicht mehr zugeordnet. Über **anzeigen** lässt sich jede wieder zurücknehmen.
+
+**Jahr:** Bildet den Ablauf *Vertrag › Installation › erste Abo-Abrechnung › Provision* ab.
+- Kacheln: **Neuer MRR** (Summe der Monatsbeträge ohne Nutzerlizenzen, mit Vorjahr), **Provision verkauft**, **Eingegangen** und **Prognose** (was bis Jahresende voraussichtlich noch kommt, mit Ø-Faktor und deiner üblichen Installationszeit geschätzt).
+- Pro Monat: Verträge, neuer MRR, Provision (nach Unterschriftsdatum), **Erwartet** (Auszahlung im Monat, in dem die Provision kommen sollte, standardmäßig 2 Monate nach dem Installationsmonat), **Eingegangen** (nach Abrechnungsmonat) und **Differenz** („passt“ bis 2 € Abweichung; mehr als erwartet steht neutral, weniger rot).
+- Ist ein **Jahresziel** eingetragen, zeigt ein Balken den Stand.
+- Ein Klick auf einen Monat öffnet den **Monatsabschluss**: was erwartet war und fehlt, was gekommen ist, was zusätzlich kam und was ohne Zuordnung ist. **Monat abschließen** vermerkt, dass du ihn geprüft hast.
+
+**Verkaufte Module:** Reiter **Module** in der Provisionsleiste, oder in der Jahresübersicht auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
+
+**Einstellungen:**
+- **Stichtag:** Verträge davor werden unter *Offen* und *Zu erledigen* ausgeblendet. **Vor dem Stichtag abhaken** hakt alle alten, noch unbezahlten Verträge auf einmal als bezahlt ab (Vermerk „Altbestand“, vorher wird eine Sicherung angelegt).
+- **Überfällig ab … Monaten Verzug** (Standard 1), **„Installation unklar“ nach … Wochen** (Standard 8), Schwellen für *Teilweise bezahlt*, **Jahresziel** für neuen MRR und Provision, **Ablauf bis zur Auszahlung** (Monate nach Installation).
+- Die **Regeln** für die Provisionsberechnung (siehe unten).
+- **Sicherungen** und Export/Import der Datendatei (siehe unten).
 
 **KI-Bundle:** Steht im Angebot eine Zeile wie „Paket L & KI-Bundle“, rechnet die App den KI-Anteil (99, 199 oder 499 €) aus dem Paketpreis heraus: das Paket mit 6 ×, den KI-Anteil mit 4 ×. Die Stufe erkennt sie an der Variante im Angebot (voreingestellt: HalloPetra „Einzelkämpfer“ = 99 €, „Betriebe“ = 199 €, „Mittelstand“ = 499 €; anpassbar unter **Regeln**). Ist sie nicht erkennbar, nimmt die App die kleinste Stufe und markiert den Vertrag mit „prüfen“. Im Vertrag lässt sich die Stufe von Hand wählen. Ein einzeln verkauftes KI-Bundle läuft direkt über die Regel „KI-Bundle“.
 
 **Bestandskunden (Zusatzprodukte):** Kauft ein Bestandskunde HalloPetra, die App oder den PersonalManager dazu, in der Vertragsansicht unter „Nach Regeln“ das Häkchen **Bestandskunde** setzen. Dann zählen nur die Zusatzprodukte: KI-Bundle 4 × (auch wenn es im Paketpreis steckt), App Grundgebühr 395 €, PersonalManager Grundgebühr 395 €. Alle anderen Positionen stehen auf 0 €. Welche Regeln bei Bestandskunden zählen, legst du unter **Regeln** in der Spalte „Bestandskunde“ fest. In der Übersicht steht „Bestandskunde“, in der CSV eine eigene Spalte. Findet die App kein Zusatzprodukt im Angebot, markiert sie den Vertrag mit „prüfen“.
 
-**Regeln:** Über **Provision → Regeln**. Pro Regel: Bereich (monatlich, einmalig, Dienstleistung), ein Textstück aus dem Positionsnamen (leer = alle übrigen), Berechnung (Vielfaches des Betrags, Festbetrag, keine), optional ein Zeitraum („gilt ab“ / „gilt bis“, maßgeblich ist das Unterschriftsdatum) und ob die Regel bei Bestandskunden zählt. Es gilt die erste passende Regel von oben. Voreingestellt:
+**Regeln:** Über **Provision → Einstellungen**. Pro Regel: Bereich (monatlich, einmalig, Dienstleistung), ein Textstück aus dem Positionsnamen (leer = alle übrigen), Berechnung (Vielfaches des Betrags, Festbetrag, keine), optional ein Zeitraum („gilt ab“ / „gilt bis“, maßgeblich ist das Unterschriftsdatum) und ob die Regel bei Bestandskunden zählt. Es gilt die erste passende Regel von oben. Voreingestellt:
 
 | Bereich | Position enthält | Aufträge bis 31.12.2026 | Aufträge ab 01.01.2027 | Bestandskunde |
 |---|---|---|---|---|
@@ -134,61 +182,22 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 | Monatlich | PersonalManager aktive Mitarbeiter | keine | keine | – |
 | Monatlich | App Grundgebühr | 295 € einmalig | 395 € einmalig | zählt |
 | Monatlich | PersonalManager Grundgebühr | 295 € einmalig | 395 € einmalig | zählt |
+| Monatlich | Sonderaktion (z. B. HalloPetra Sonderaktion) | keine | keine | – |
 | Monatlich | KI-Bundle | 4 × KI-Anteil | 4 × KI-Anteil | zählt |
 | Monatlich | alle übrigen (inkl. Cloud) | 4 × Monatsbeitrag | 6 × Monatsbeitrag | – |
 | Einmalig, Dienstleistung | alle | keine | keine | – |
 
 Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Regel, die für sie gilt. So sieht man sofort, wenn ein neues Produkt eine eigene Regel braucht.
 
-**Filtern, sortieren, mehrere abhaken:** Über der Vertragsliste wählst du *Alle / Nicht abgerechnet / Abgerechnet* und die Sortierung (neueste, älteste, Kunde, Provision). Im Jahresfeld gibt es zusätzlich **Alle Jahre**. Mit **Mehrere abhaken** erscheint vor jedem Vertrag ein Auswahlkästchen. Die ausgewählten Verträge lassen sich auf einmal als abgerechnet oder installiert markieren.
-
-**Altbestand:** Im selben Bereich steht „Altbestand: alles unterschrieben bis … als abgerechnet abhaken“. Damit hakst du alle alten Verträge bis zu einem Datum auf einmal ab. Sie bekommen den Vermerk „Altbestand“. Was davon noch nicht bezahlt ist, nimmst du einzeln wieder heraus (Häkchen „Abgerechnet“ entfernen). Ab dann läuft alles Neue sauber über Faktor, Abrechnung und Zahlungen.
-
-**Zahlungen eintragen:** In der Übersicht auf **Zahlung eintragen** klicken, Betrag und **Abrechnungsmonat** aus der Monatsabrechnung eintragen.
-- **Nur eintragen** speichert die Zahlung direkt für die Jahresübersicht, ohne Verträge zuzuordnen.
-- **Passende Verträge suchen** sucht zusätzlich unter allen noch nicht abgerechneten Verträgen eine Kombination, deren Auszahlungen den Betrag ergeben, auch unter nicht installierten. Abweichungen bis 2 € gelten als Rundung. Fehlt ein Faktor, rechnet die App mit 0,6 bis 1,2 und zeigt, welcher Faktor sich ergäbe. **Diese Zuordnung übernehmen** hakt die Verträge als abgerechnet ab, trägt fehlende Faktoren ein und setzt vergessene „Installiert“-Häkchen.
-- Unten stehen alle Zahlungen nach Monat. **Aufheben** macht eine Zahlung samt Zuordnung rückgängig.
-
-**Provisionsabrechnungen automatisch zuordnen:** Einmal den Ordner mit den Provisions-Gutschriften wählen, beim Einrichten („Provisionsabrechnungen (optional)“) oder in der Provisionsübersicht über **Ordner wählen**. Die App braucht dafür nur Leserechte. Jede neue Gutschrift (PDF mit „Provisions-Gutschrift“, Zeilen mit Kunde, Kundennummer, Rechnung, Datum, Betrag, Provision) liest sie automatisch ein: beim Öffnen, beim Zurückwechseln zur App und bei offener App jede Minute.
-- Pro Kundennummer werden die Provisionszeilen addiert und mit den offenen Verträgen dieses Kunden abgeglichen, genau wie bei **Passende Verträge suchen**. Passende Verträge werden als abgerechnet abgehakt, fehlende Faktoren und „Installiert“ werden eingetragen.
-- Die Gutschrift erscheint als Zahlung im Abrechnungsmonat („Bis einschließlich“) und zählt in der Jahresübersicht als eingegangen.
-- Jede Gutschrift wird nur einmal gebucht, auch wenn dieselbe Nummer unter einem anderen Dateinamen noch einmal im Ordner liegt.
-- In der Kundenübersicht stehen unter **Provisionsabrechnungen** alle Zeilen des Kunden mit dem zugeordneten Vertrag.
-- Was nicht passt (Kunde ohne Vertrag in der App, Teilzahlung, laufende Provision), steht unter **Offen → Zahlungen ohne Zuordnung**. Gehört eine solche Zahlung zu einem Vertrag, dort das Häkchen „Abgerechnet“ von Hand setzen.
-- **Automatischer Nachabgleich:** Positionen, die beim Einlesen keinen Vertrag gefunden haben, versucht die App bei jeder Änderung erneut zuzuordnen, z. B. wenn der Vertrag später im Ordner landet, ein Faktor oder eine Kundennummer eingetragen wird oder „Abgerechnet“ entfernt wird. Erst pro Abrechnung, dann alle offenen Positionen eines Kunden über mehrere Abrechnungen zusammen. Passt es, wird der Vertrag abgehakt und eine Meldung erscheint.
-- Hast du einen Vertrag schon von Hand als abgerechnet abgehakt, verknüpft die App die passende Abrechnungszeile nachträglich mit ihm. Dabei ändert sie am Vertrag nichts außer der Verknüpfung.
-- **In Teilen bezahlt:** Kommt die Provision eines Vertrags verteilt über mehrere Abrechnungen (z. B. 2.373,14 € im April und 2 × 324,50 € im Mai), sucht die App unter den offenen Zeilen des Kunden die, die zusammen die Auszahlung ergeben, und ordnet sie dem Vertrag zu. Beim Kunden steht dann „in Teilen bezahlt“. Zeilen, die zu keinem Vertrag passen, bleiben „nicht zugeordnet“.
-- **Als Sonstige ausbuchen:** Gehört eine Zahlung zu keinem Vertrag (z. B. alte Provision für Datenbanken), beim Kunden oder unter **Offen → Zahlungen ohne Zuordnung** auf „als Sonstige ausbuchen“ klicken und die Art eintragen (z. B. „Datenbanken“). Mit „Alle ohne Zuordnung mit Abrechnung bis … ausbuchen“ geht das für alle alten Zeilen auf einmal. Ausgebuchte Zeilen tauchen nicht mehr als „nicht zugeordnet“ auf, zählen nicht bei den Teilzahlungen und werden nicht mehr automatisch zugeordnet. Sie zählen aber weiter als eingegangen. Unter *Offen* steht die Summe pro Art, über **anzeigen** lässt sich jede Zeile wieder **zurücknehmen**.
-- **Neu zuordnen** in der Zahlungsliste macht die Zuordnung einer Gutschrift rückgängig und gleicht sie neu ab, z. B. nachdem ein fehlender Vertrag eingelesen wurde.
-
-**Offene Provisionen:** Reiter **Offen** in der Provisionsleiste. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.
-
-**Ohne Zahlung erledigen:** Kommt für einen Vertrag keine oder nicht die volle Provision mehr (storniert, vor der Installation gekündigt, anders verrechnet …), unter **Offen** bei „erledigen …“, im Vertrag unter *Status* oder unter **Teilzahlungen** bei „Rest als erledigt markieren …“ eine **Begründung** eintragen und auf **Erledigt** klicken. Die Begründung ist Pflicht, frühere Begründungen werden vorgeschlagen. Der Vertrag gilt dann als abgerechnet, steht in der Übersicht mit „erledigt: Begründung“, zählt nicht mehr bei *Offen*, *Teilzahlungen* und *Erwartet* in der Jahresübersicht, und die CSV hat dafür eine eigene Spalte. **wieder öffnen** im Vertrag macht es rückgängig.
-
-**Teilzahlungen:** Reiter in der Provisionsleiste (erscheint, sobald Provisionsabrechnungen eingelesen sind; die Zahl daneben sind die auffälligen Kunden). Zeigt Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam, z. B. 400 € im Mai bei erwarteten 1.847 € und seit Monaten nichts.
-- **Erwartet** ist die Auszahlung (Provision × Faktor, ohne Faktor mit 1,0 geschätzt) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.
-- **Erhalten** sind alle Zeilen der Provisionsabrechnungen mit seiner Kundennummer, **Letzte Zahlung** der Abrechnungsmonat der jüngsten Zeile.
-- Mit **Rest als erledigt markieren …** und einer Begründung verschwindet ein Kunde aus der Liste, wenn der Rest nicht mehr kommt.
-- **Auffällig** ist ein Kunde, wenn die Differenz mindestens 100 € beträgt und seit mindestens 2 Monaten nichts kam. Beide Werte lassen sich oben ändern. Kunden mit großer Differenz, aber frischer Zahlung stehen darunter unter **Beobachten**.
-- Auf der Kundenseite steht der Hinweis „Teilzahlung: erhalten … von erwartet …“ direkt über den Abrechnungen.
-
-**Jahresübersicht:** Bildet den Ablauf *Vertrag › Installation › erste Abo-Abrechnung › Provision* ab. Pro Monat:
-- **Unterschrieben / Provision:** nach Unterschriftsdatum
-- **Erwartet:** Auszahlung im Monat, in dem die Provision kommen sollte. Standard sind 2 Monate nach dem Installationsmonat, einstellbar unter **Regeln → Ablauf bis zur Auszahlung**. Ein Vertrag aus dem November, der im Dezember installiert wird, erscheint deshalb im Februar des Folgejahres.
-- **Eingegangen:** Zahlungen nach Abrechnungsmonat
-- **Differenz:** Eingegangen minus Erwartet. „passt“ bei bis zu 2 € Abweichung. Erscheint, sobald für den Monat alle Faktoren eingetragen sind.
-
-Die Kachel **Noch nicht installiert** zeigt, was über alle Jahre noch in der Pipeline ist. Das Installationsdatum wird beim Abhaken von „Installiert“ gesetzt und lässt sich im Vertrag unter *Status* ändern. Dort steht auch, in welchem Monat die Provision erwartet wird. Beim Zahlungsabgleich schlägt die App bevorzugt Verträge vor, deren erwarteter Monat zum Abrechnungsmonat passt. Für einen sauberen Start oben rechts 2027 wählen.
-
-**Verkaufte Module:** Reiter **Module** in der Provisionsleiste, oder in der Jahresübersicht auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
-
 **Eingescannte Verträge:** Ein Scan enthält keinen Text, die App kann daraus also weder Kunde noch Preise lesen. Solche Verträge stehen in der Übersicht mit „Scan“. In der Vertragsansicht auf **Original-Angebot verknüpfen** klicken und das digitale Angebot aus dem Angebote-Ordner wählen. Kunde, Kundennummer, Positionen und Provision kommen dann exakt aus dem Original, das unterschriebene Dokument bleibt der Scan. Das Original gilt danach in der Angebotsliste als unterschrieben. Die Verknüpfung lässt sich jederzeit wieder lösen.
 
-**Ohne Rabatt:** In der Übersicht steht unter Provision und Auszahlung, wie viel es ohne Rabatte gewesen wäre. Mit dem Schalter **Mit Rabatt / Ohne Rabatt** über der Liste rechnet die ganze Übersicht (Kacheln, Monatssummen, Verträge) mit Listenpreisen. Als Listenpreis gilt Menge × Einzelpreis, Rabattspalten und negative Rabattzeilen fallen weg. Ein Sonderpreis ohne eigene Rabattangabe (z. B. „Sonderpreis Meisterschüler“) lässt sich nicht zurückrechnen und zählt wie angeboten. Im Vertrag steht der Unterschied direkt bei der Provision und – sobald der Faktor eingetragen ist – auch bei der Auszahlung.
+**Fehlen Verträge?** Unter den Kacheln steht, wie viele PDFs die App im Ordner gefunden hat und wie viele davon Verträge sind. **Alle Dateien anzeigen** listet jede Datei mit Status. Mehrere PDFs mit derselben Angebotsnummer zählen als ein Vertrag (die neueste gilt), Unterordner werden bis zu sechs Ebenen tief gelesen. Ist eine Datei „nicht lesbar“, liegt sie meist nur in der Cloud: in OneDrive per Rechtsklick „Immer auf diesem Gerät behalten“ wählen, dann **Neu einlesen**. Wechselt man zurück zur App, liest sie den Ordner automatisch neu ein. Nicht lesbare Dateien versucht die App beim nächsten Mal erneut.
 
-**Fehlen Verträge?** Unter den Kacheln steht, wie viele PDFs die App im Ordner gefunden hat, wie viele davon Verträge sind und wie viele in anderen Jahren liegen. **Alle Dateien anzeigen** listet jede Datei mit Status. Mehrere PDFs mit derselben Angebotsnummer zählen als ein Vertrag (die neueste gilt), Unterordner werden bis zu sechs Ebenen tief gelesen. Ist eine Datei „nicht lesbar“, liegt sie meist nur in der Cloud: in OneDrive per Rechtsklick „Immer auf diesem Gerät behalten“ wählen, dann **Neu einlesen**. Wechselt man zurück zur App, liest sie den Ordner automatisch neu ein.
-
-**Wo die Daten liegen:** Faktoren, Häkchen, Notizen, Zahlungen und Regeln speichert die App in der Datei `_Unterschriftenmappe-Daten.json` im Ablageordner. OneDrive sichert und synchronisiert sie mit. Bitte nicht löschen, sonst sind die eingetragenen Faktoren weg.
+**Wo die Daten liegen:** Faktoren, Häkchen, Notizen, Zahlungen, Regeln und Einstellungen speichert die App in der Datei `_Unterschriftenmappe-Daten.json` im Ablageordner. OneDrive sichert und synchronisiert sie mit. Bitte nicht löschen.
+- Oben in der Leiste steht, ob alles gespeichert ist („Gespeichert 14:32“, „Speichert …“ oder rot „Nicht gespeichert“ mit erneutem Versuch). Beim Schließen mit ungespeicherten Änderungen fragt Edge nach.
+- Vor dem Speichern liest die App die Datei neu. Hat sie sich inzwischen geändert (z. B. an einem zweiten PC), werden beide Stände zusammengeführt statt überschrieben.
+- Kann die Datei nicht gelesen werden (z. B. OneDrive synchronisiert gerade), speichert die App **nichts**, zeigt einen roten Hinweis mit **Erneut versuchen** und versucht es beim Zurückwechseln selbst noch einmal. So kann ein Lesefehler die Daten nicht mehr leeren.
+- **Sicherungen:** Jeden Tag beim ersten Speichern legt die App eine Kopie in den Unterordner `_Sicherungen` (30 Tage, ältere eine pro Monat), außerdem vor Sammel-Aktionen wie Altbestand abhaken, Sammel-Ausbuchen, Zahlung aufheben oder Regeln zurücksetzen. Unter **Einstellungen → Sicherungen** stehen alle Kopien mit **Wiederherstellen**; der aktuelle Stand wird vorher noch einmal gesichert.
 
 ---
 
