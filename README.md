@@ -109,13 +109,16 @@ Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene
 
 **Kunden-Ordner:** In der Seitenleiste unter **Kunden** steht jeder Kunde mit seinen Verträgen: *Kunde › Angebot › Provision & Status / PDF ansehen*. Kunde, Kundennummer, Adresse, Angebotsnummer, Datum, Laufzeit und alle Positionen kommen direkt aus dem Angebots-PDF. Die Kundennummer nimmt die App aus „Kunden Nr.“ im PDF, sonst aus der Zahl vor dem „_“ in der Angebotsnummer (1006213_4216 → 1006213). Verträge mit derselben Kundennummer landen beim selben Kunden. In der Kundenübersicht steht die Kundennummer oben rechts mit einem Knopf **Kopieren**. Wurde keine gefunden, steht dort ein Feld zum Eintragen; über **Ändern** lässt sich eine Nummer auch korrigieren. Die eingetragene Nummer gilt für alle Verträge des Kunden. Passen beide Nummern nicht zusammen, wird der Vertrag mit „prüfen“ markiert.
 
-**Provision:** Der Knopf **Provision** oben öffnet die Übersicht:
+**Provision:** Der Knopf **Provision** oben öffnet die Übersicht. Oben steht auf allen Provisionsseiten dieselbe Leiste: **Übersicht · Offen · Teilzahlungen · Jahresübersicht · Module · Regeln**, rechts **Zahlung eintragen**. Die Zahl bei *Offen* sind die offenen Verträge, die rote Zahl bei *Teilzahlungen* die auffälligen Kunden.
 
-- Summen für das Jahr, Monatsgruppen nach Unterschriftsdatum
+- Kacheln: Provision, Auszahlung (Faktor bekannt), Faktor offen, Noch nicht abgerechnet, Eingegangen
+- Monatsgruppen nach Unterschriftsdatum; fehlen in einem Monat alle Faktoren, steht dort „Faktor offen“ statt 0,00 €
 - pro Vertrag: Provision, **Faktor** (zum Eintragen, sobald er bekannt ist), Auszahlung = Provision × Faktor
 - Häkchen **Installiert** und **Abgerechnet** (mit Datum)
 - Vermerk *Faktor offen*, und *prüfen*, wenn die gelesenen Positionen nicht zur Gesamtsumme im Angebot passen
-- **Als CSV exportieren** öffnet sich direkt in Excel
+- **Verträge ohne Provision** (z. B. nur Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und dem Grund statt mit 0,00 €. Sie zählen nicht als „Faktor offen“ oder „offen“ und erscheinen nicht unter *Nicht abgerechnet*.
+- Konnte die App aus einem Vertrag keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“. Der Filter **Prüfen** zeigt alle Verträge, die einen Blick brauchen.
+- **CSV** öffnet sich direkt in Excel
 
 In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provision, dazu ein Notizfeld. Mit dem Schalter **Nach Regeln / Manuell / Keine** setzt du die Provision eines Vertrags auf einen eigenen Betrag oder auf 0 €. In der Übersicht steht dann „manuell“ bzw. „keine Provision“.
 
@@ -151,12 +154,12 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 - Die Gutschrift erscheint als Zahlung im Abrechnungsmonat („Bis einschließlich“) und zählt in der Jahresübersicht als eingegangen.
 - Jede Gutschrift wird nur einmal gebucht, auch wenn dieselbe Nummer unter einem anderen Dateinamen noch einmal im Ordner liegt.
 - In der Kundenübersicht stehen unter **Provisionsabrechnungen** alle Zeilen des Kunden mit dem zugeordneten Vertrag.
-- Was nicht passt (Kunde ohne Vertrag in der App, Teilzahlung, laufende Provision), steht unter **Offene Provisionen → Zahlungen ohne Zuordnung**. Gehört eine solche Zahlung zu einem Vertrag, dort das Häkchen „Abgerechnet“ von Hand setzen.
+- Was nicht passt (Kunde ohne Vertrag in der App, Teilzahlung, laufende Provision), steht unter **Offen → Zahlungen ohne Zuordnung**. Gehört eine solche Zahlung zu einem Vertrag, dort das Häkchen „Abgerechnet“ von Hand setzen.
 - **Neu zuordnen** in der Zahlungsliste macht die Zuordnung einer Gutschrift rückgängig und gleicht sie neu ab, z. B. nachdem ein fehlender Vertrag eingelesen wurde.
 
-**Offene Provisionen:** Knopf in der Provisionsübersicht. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.
+**Offene Provisionen:** Reiter **Offen** in der Provisionsleiste. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.
 
-**Teilzahlungen:** Knopf in der Provisionsübersicht (erscheint, sobald Provisionsabrechnungen eingelesen sind; die Zahl daneben sind die auffälligen Kunden). Zeigt Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam, z. B. 400 € im Mai bei erwarteten 1.847 € und seit Monaten nichts.
+**Teilzahlungen:** Reiter in der Provisionsleiste (erscheint, sobald Provisionsabrechnungen eingelesen sind; die Zahl daneben sind die auffälligen Kunden). Zeigt Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam, z. B. 400 € im Mai bei erwarteten 1.847 € und seit Monaten nichts.
 - **Erwartet** ist die Auszahlung (Provision × Faktor, ohne Faktor mit 1,0 geschätzt) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.
 - **Erhalten** sind alle Zeilen der Provisionsabrechnungen mit seiner Kundennummer, **Letzte Zahlung** der Abrechnungsmonat der jüngsten Zeile.
 - **Auffällig** ist ein Kunde, wenn die Differenz mindestens 100 € beträgt und seit mindestens 2 Monaten nichts kam. Beide Werte lassen sich oben ändern. Kunden mit großer Differenz, aber frischer Zahlung stehen darunter unter **Beobachten**.
@@ -170,11 +173,11 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 
 Die Kachel **Noch nicht installiert** zeigt, was über alle Jahre noch in der Pipeline ist. Das Installationsdatum wird beim Abhaken von „Installiert“ gesetzt und lässt sich im Vertrag unter *Status* ändern. Dort steht auch, in welchem Monat die Provision erwartet wird. Beim Zahlungsabgleich schlägt die App bevorzugt Verträge vor, deren erwarteter Monat zum Abrechnungsmonat passt. Für einen sauberen Start oben rechts 2027 wählen.
 
-**Verkaufte Module:** Knopf **Module** in der Übersicht oder in der Jahresübersicht, oder dort auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
+**Verkaufte Module:** Reiter **Module** in der Provisionsleiste, oder in der Jahresübersicht auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
 
 **Eingescannte Verträge:** Ein Scan enthält keinen Text, die App kann daraus also weder Kunde noch Preise lesen. Solche Verträge stehen in der Übersicht mit „Scan“. In der Vertragsansicht auf **Original-Angebot verknüpfen** klicken und das digitale Angebot aus dem Angebote-Ordner wählen. Kunde, Kundennummer, Positionen und Provision kommen dann exakt aus dem Original, das unterschriebene Dokument bleibt der Scan. Das Original gilt danach in der Angebotsliste als unterschrieben. Die Verknüpfung lässt sich jederzeit wieder lösen.
 
-**Ohne Rabatt:** In der Übersicht zeigt die Kachel **Ohne Rabatt wären es**, wie viel Provision ohne Rabatte zusammengekommen wäre und wie viel die Rabatte gekostet haben. Mit dem Schalter **Mit Rabatt / Ohne Rabatt** über der Liste rechnet die ganze Übersicht (Kacheln, Monatssummen, Verträge) mit Listenpreisen. Als Listenpreis gilt Menge × Einzelpreis, Rabattspalten und negative Rabattzeilen fallen weg. Ein Sonderpreis ohne eigene Rabattangabe (z. B. „Sonderpreis Meisterschüler“) lässt sich nicht zurückrechnen und zählt wie angeboten. Im Vertrag steht der Unterschied direkt bei der Provision und – sobald der Faktor eingetragen ist – auch bei der Auszahlung.
+**Ohne Rabatt:** In der Übersicht steht unter Provision und Auszahlung, wie viel es ohne Rabatte gewesen wäre. Mit dem Schalter **Mit Rabatt / Ohne Rabatt** über der Liste rechnet die ganze Übersicht (Kacheln, Monatssummen, Verträge) mit Listenpreisen. Als Listenpreis gilt Menge × Einzelpreis, Rabattspalten und negative Rabattzeilen fallen weg. Ein Sonderpreis ohne eigene Rabattangabe (z. B. „Sonderpreis Meisterschüler“) lässt sich nicht zurückrechnen und zählt wie angeboten. Im Vertrag steht der Unterschied direkt bei der Provision und – sobald der Faktor eingetragen ist – auch bei der Auszahlung.
 
 **Fehlen Verträge?** Unter den Kacheln steht, wie viele PDFs die App im Ordner gefunden hat, wie viele davon Verträge sind und wie viele in anderen Jahren liegen. **Alle Dateien anzeigen** listet jede Datei mit Status. Mehrere PDFs mit derselben Angebotsnummer zählen als ein Vertrag (die neueste gilt), Unterordner werden bis zu sechs Ebenen tief gelesen. Ist eine Datei „nicht lesbar“, liegt sie meist nur in der Cloud: in OneDrive per Rechtsklick „Immer auf diesem Gerät behalten“ wählen, dann **Neu einlesen**. Wechselt man zurück zur App, liest sie den Ordner automatisch neu ein.
 

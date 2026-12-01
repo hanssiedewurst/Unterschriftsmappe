@@ -362,6 +362,14 @@ body.shelf-on .shelf {
 .biz .h2 { margin: 8px 0 0; font-size: 17px; }
 .biz .sub { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
 .biz-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pnav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; border-bottom: 1px solid var(--line); margin: -4px 0 2px; }
+.pnav .tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 10px 8px; margin-bottom: -1px; color: var(--muted); font: 500 14.5px/1.2 var(--f-sans); cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.pnav .tab:hover { color: var(--ink); }
+.pnav .tab[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.pnav .tab .cnt { display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 4px; border-radius: 999px; background: var(--surface-2); color: var(--ink); font-size: 12px; font-weight: 600; text-align: center; }
+.pnav .tab .cnt.warn { background: var(--danger-wash); color: var(--danger); }
+.pnav .grow { flex: 1; }
+.pnav .btn { margin: 4px 0; }
 .crumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13.5px; color: var(--muted); }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
 .linkish:hover { text-decoration: underline; }
@@ -424,7 +432,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 .txt.date-in { width: 150px; }
 .chk.existing { margin-top: 10px; font-size: 14px; }
 .chk input { width: 19px; height: 19px; accent-color: var(--accent); margin: 0; }
-.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; vertical-align: middle; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; vertical-align: middle; background: var(--surface-2); color: var(--muted); }
 .pill.wait { background: var(--flag-wash); color: var(--ink); border: 1px solid var(--flag-edge); }
 .pill.warn { background: var(--danger-wash); color: var(--danger); }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
@@ -650,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 36</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 37</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3000,7 +3008,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
             var a = lines[k].text;
             if (/^nachfolgend|^germany$|^deutschland$/i.test(a)) break;
             if (/kd\.?-?\s*nr|kunden\s*-?\s*nr/i.test(a)) continue;
+            if (/laufzeit|leistungsbestandteil|einzelpreis|gesamtpreis|^menge\b|angebot/i.test(a)) break;
             r.customer.address.push(fixEnc(a));
+            if (/^(?:D-)?\d{5}\s+\S/.test(a)) break;
           }
         }
         // price tables
@@ -3077,7 +3087,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* ---------- customers, contracts and commission (PC folder mode) ---------- */
   var DATA_FILE = '_Unterschriftenmappe-Daten.json';
-  var PARSER_VERSION = 9;
+  var PARSER_VERSION = 10;
   var DEFAULT_RULES = [
     { sec: 'monthly', match: 'Sonderaktion', type: 'none', value: 0 },
     { sec: 'monthly', match: 'App aktive Mitarbeiter', type: 'none', value: 0 },
@@ -3351,6 +3361,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return Object.keys(p.check || {}).some(function (k) { return !p.check[k]; });
   }
 
+  // does this contract bring commission at all? (0 € e.g. Sonderaktion, Bestandskunde without add-on, unreadable scan)
+  function hasProv(k) { return k.mode !== 'none' && k.prov > 0.004; }
+  // why a contract has no commission: 'none' = correct per rules/choice, 'check' = nothing recognized
+  function zeroInfo(c, k) {
+    if (hasProv(k)) return null;
+    if (k.mode === 'none') return { kind: 'none', text: 'keine Provision', why: 'Für diesen Vertrag auf „Keine“ gestellt' };
+    if (k.mode === 'manual') return { kind: 'none', text: 'keine Provision', why: 'Manuell 0 € eingetragen' };
+    var p = c.parsed || {};
+    if (p.error || !p.ok || !p.items || !p.items.length) return { kind: 'check', text: 'nicht erkannt', why: p.noText ? 'Scan ohne Text – mit dem Original-Angebot verknüpfen' : 'Keine Positionen erkannt – Vertrag öffnen und prüfen' };
+    if (k.noAddon) return { kind: 'none', text: 'keine Provision', why: 'Bestandskunde ohne Zusatzprodukt' };
+    var named = k.lines.map(function (l) { return l.rule && l.rule.type === 'none' && String(l.rule.match || '').trim(); }).filter(Boolean);
+    return { kind: 'none', text: 'keine Provision', why: named.length ? 'Regel: ' + Array.from(new Set(named)).join(', ') : 'Laut Regeln keine Provision' };
+  }
+
   /* reading the signed contracts */
   // one unreadable file (e.g. a OneDrive file that is not downloaded yet) must not stop the whole scan
   async function walkSigned(dir, path, depth, out, failed) {
@@ -3620,8 +3644,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function statusPills(c, k) {
     var out = [];
-    if (k.mode === 'none') out.push('<span class="pill">keine Provision</span>');
-    else if (k.m.factor === null || k.m.factor === undefined) out.push('<span class="pill wait">Faktor offen</span>');
+    var z = zeroInfo(c, k);
+    if (z && z.kind === 'none') out.push('<span class="pill" title="' + esc(z.why) + '">keine Provision</span>');
+    else if (!z && (k.m.factor === null || k.m.factor === undefined)) out.push('<span class="pill wait">Faktor offen</span>');
     if (k.mode === 'manual') out.push('<span class="pill">manuell</span>');
     if (k.existing && k.mode === 'auto') out.push('<span class="pill">Bestandskunde</span>');
     if (k.m.legacy && k.m.billed) out.push('<span class="pill">Altbestand</span>');
@@ -3669,6 +3694,26 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function monthLabel(ym) { var m = /^(\d{4})-(\d{2})/.exec(ym || ''); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : (ym || ''); }
   function curMonth() { return isoToday().slice(0, 7); }
   function newPay() { var mo = curMonth(); return { amount: null, month: mo, date: mo + '-01', note: '', result: null }; }
+  // one tab bar for all provision pages instead of a row of buttons on each page
+  function openList() {
+    var from = (B.data.settings && B.data.settings.openFrom) || (new Date().getFullYear() + '-01-01');
+    return { from: from, list: B.contracts.filter(function (c) { return isoOf(c.signed) >= from; })
+      .map(function (c) { return { c: c, k: calc(c) }; })
+      .filter(function (x) { return !x.k.m.billed && hasProv(x.k); })
+      .sort(function (a, b) { return a.c.signed - b.c.signed; }) };
+  }
+  function provNav(active) {
+    var nOpen = 0, nPart = 0, hasSt = false;
+    try { nOpen = openList().list.length; } catch (e) {}
+    try { hasSt = statements().length > 0; if (hasSt) nPart = partialCustomers().filter(function (r) { return r.state === 'alert'; }).length; } catch (e) {}
+    var tabs = [['overview', 'Übersicht'], ['open', 'Offen', nOpen, ''], ['partial', 'Teilzahlungen', nPart, 'warn'], ['year', 'Jahresübersicht'], ['modules', 'Module'], ['rules', 'Regeln']];
+    if (!hasSt) tabs = tabs.filter(function (t) { return t[0] !== 'partial'; });
+    return '<nav class="pnav" aria-label="Provision">' + tabs.map(function (t) {
+      return '<button type="button" class="tab" data-act="nav" data-v="' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] +
+        (t[2] ? '<span class="cnt' + (t[3] ? ' ' + t[3] : '') + '">' + t[2] + '</span>' : '') + '</button>';
+    }).join('') + '<span class="grow"></span>' +
+      (active !== 'payment' ? '<button type="button" class="btn small primary" data-act="paynew">Zahlung eintragen</button>' : '') + '</nav>';
+  }
   function viewOverview() {
     var years = Array.from(new Set(B.contracts.map(function (c) { return yearOf(c.signed); }))).sort(function (a, b) { return b - a; });
     if (!years.length) years = [new Date().getFullYear()];
@@ -3676,7 +3721,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var all = B.year === 0;
     var inYear = B.contracts.filter(function (c) { return all || yearOf(c.signed) === B.year; }).map(function (c) { return { c: c, k: calc(c) }; });
     var f = B.filter || 'all';
-    var list = inYear.filter(function (x) { return f === 'all' || (f === 'open' ? !x.k.m.billed : !!x.k.m.billed); });
+    var zk = function (x) { var z = zeroInfo(x.c, x.k); return z ? z.kind : ''; };
+    var list = inYear.filter(function (x) {
+      if (f === 'open') return !x.k.m.billed && zk(x) !== 'none';
+      if (f === 'billed') return !!x.k.m.billed;
+      if (f === 'check') return zk(x) === 'check' || needsCheck(x.c);
+      return true;
+    });
     var srt = B.sort || 'new';
     list.sort(function (a, b) {
       if (srt === 'old') return a.c.signed - b.c.signed;
@@ -3687,24 +3738,26 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     B.visible = list.map(function (x) { return x.c.key; });
     var sum = function (arr, fn) { return round2(arr.reduce(function (a, x) { return a + (fn(x) || 0); }, 0)); };
     var withF = inYear.filter(function (x) { return x.k.payout !== null && x.k.mode !== 'none'; });
-    var noF = inYear.filter(function (x) { return x.k.payout === null; });
-    var notBilled = inYear.filter(function (x) { return !x.k.m.billed; });
+    var withP = inYear.filter(function (x) { return hasProv(x.k); });
+    var noF = withP.filter(function (x) { return x.k.payout === null; });
+    var notBilled = withP.filter(function (x) { return !x.k.m.billed; });
+    var toCheck = inYear.filter(function (x) { var z = zeroInfo(x.c, x.k); return (z && z.kind === 'check') || needsCheck(x.c); });
     var pays = (B.data.payments || []).filter(function (pp) { return all || payMonth(pp).slice(0, 4) === String(B.year); });
-    var h = '<div class="biz-top"><div><h1>Provision ' + (all ? '– alle Jahre' : B.year) + '</h1><p class="sub">Gezählt ab Unterschrift. Auszahlung = Provision × Faktor.</p></div>' +
+    var h = provNav('overview') + '<div class="biz-top"><div><h1>Provision ' + (all ? '– alle Jahre' : B.year) + '</h1><p class="sub">Gezählt ab Unterschrift. Auszahlung = Provision × Faktor.</p></div>' +
       '<div class="biz-actions">' +
       '<label class="sr" for="yearSel">Jahr</label><select id="yearSel" class="sel">' + years.map(function (y) { return '<option value="' + y + '"' + (y === B.year ? ' selected' : '') + '>' + y + '</option>'; }).join('') +
         (years.length > 1 ? '<option value="0"' + (all ? ' selected' : '') + '>Alle Jahre</option>' : '') + '</select>' +
-      '<button type="button" class="btn primary" data-act="openview">Offene Provisionen</button>' + partialButton() + '<button type="button" class="btn" data-act="paynew">Zahlung eintragen</button><button type="button" class="btn" data-act="yearview">Jahresübersicht</button><button type="button" class="btn" data-act="modview">Module</button><button type="button" class="btn" data-act="rules">Regeln</button><button type="button" class="btn" data-act="csv">CSV</button></div></div>';
+      '<button type="button" class="btn" data-act="csv">CSV</button></div></div>';
     var nd = !!B.noDisc, PV = function (x) { return nd ? x.k.listProv : x.k.prov; }, PO = function (x) { return nd ? x.k.listPayout : x.k.payout; };
     var loss = sum(inYear, function (x) { return x.k.discLoss; }), withDisc = inYear.filter(function (x) { return x.k.discLoss > 0.004; }).length;
+    var nZero = inYear.length - withP.length;
     h += '<div class="tiles">' +
-      tile(nd ? 'Provision ohne Rabatt' : 'Provision', eur(sum(inYear, PV)), inYear.length + (inYear.length === 1 ? ' Vertrag' : ' Verträge')) +
+      tile(nd ? 'Provision ohne Rabatt' : 'Provision', eur(sum(inYear, PV)), withP.length + (withP.length === 1 ? ' Vertrag' : ' Verträge') + (nZero ? ' · ' + nZero + ' ohne Provision' : '') +
+        (withDisc ? ' · ' + (nd ? 'mit Rabatt ' + eur(sum(inYear, function (x) { return x.k.prov; })) : 'ohne Rabatt ' + eur(sum(inYear, function (x) { return x.k.listProv; }))) : '')) +
       tile(nd ? 'Auszahlung ohne Rabatt' : 'Auszahlung (Faktor bekannt)', eur(sum(withF, PO)), withF.length + ' mit Faktor' +
         (withF.some(function (x) { return x.k.discLoss > 0.004; }) ? ' · ' + (nd ? 'mit Rabatt ' + eur(sum(withF, function (x) { return x.k.payout; })) : 'ohne Rabatt ' + eur(sum(withF, function (x) { return x.k.listPayout; }))) : '')) +
-      tile(nd ? 'Mit Rabatt wären es' : 'Ohne Rabatt wären es', eur(sum(inYear, nd ? function (x) { return x.k.prov; } : function (x) { return x.k.listProv; })),
-        withDisc ? withDisc + (withDisc === 1 ? ' Vertrag' : ' Verträge') + ' mit Rabatt · ' + eur(loss) + ' weniger Provision' : 'keine Rabatte', withDisc ? 'wait' : '') +
-      tile('Faktor offen', noF.length + (noF.length === 1 ? ' Vertrag' : ' Verträge'), eur(sum(noF, function (x) { return x.k.prov; })) + ' Provision', noF.length ? 'wait' : '') +
-      tile('Noch nicht abgerechnet', notBilled.length + (notBilled.length === 1 ? ' Vertrag' : ' Verträge'), eur(sum(notBilled, function (x) { return x.k.payout !== null ? x.k.payout : x.k.prov; })) + ' offen') +
+      tile('Faktor offen', noF.length + (noF.length === 1 ? ' Vertrag' : ' Verträge'), noF.length ? eur(sum(noF, function (x) { return x.k.prov; })) + ' Provision, Faktor eintragen' : 'alle Faktoren eingetragen', noF.length ? 'wait' : '') +
+      tile('Noch nicht abgerechnet', eur(sum(notBilled, function (x) { return x.k.payout !== null ? x.k.payout : x.k.prov; })), notBilled.length + (notBilled.length === 1 ? ' Vertrag' : ' Verträge') + (notBilled.some(function (x) { return x.k.payout === null; }) ? ', ohne Faktor zu 100 % gerechnet' : '')) +
       tile('Eingegangen', eur(round2(pays.reduce(function (a, pp) { return a + (pp.amount || 0); }, 0))), pays.length + (pays.length === 1 ? ' Zahlung' : ' Zahlungen')) +
       '</div>';
     var st = B.scanStats;
@@ -3724,7 +3777,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       h += '<p class="scaninfo">Provisionsabrechnungen automatisch zuordnen: <button type="button" class="linkish" data-act="pickprov">Ordner wählen</button></p>';
     }
     h += '<div class="toolbar"><div class="seg" role="group" aria-label="Filter">' +
-      [['all', 'Alle'], ['open', 'Nicht abgerechnet'], ['billed', 'Abgerechnet']].map(function (o) {
+      [['all', 'Alle'], ['open', 'Nicht abgerechnet'], ['billed', 'Abgerechnet']].concat(toCheck.length || f === 'check' ? [['check', 'Prüfen (' + toCheck.length + ')']] : []).map(function (o) {
         return '<button type="button" data-act="filter" data-v="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="seg" role="group" aria-label="Preise"><button type="button" data-act="nodisc" data-v="0" aria-pressed="' + (!nd) + '">Mit Rabatt</button><button type="button" data-act="nodisc" data-v="1" aria-pressed="' + nd + '">Ohne Rabatt</button></div>' +
@@ -3756,9 +3809,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         g.rows.push(x);
       });
       groups.forEach(function (g) {
-        var p = sum(g.rows, PV), a = sum(g.rows, PO);
-        var open = g.rows.filter(function (x) { return x.k.payout === null; }).length;
-        h += '<tr class="month"><td colspan="' + (B.bulk ? 4 : 3) + '">' + esc(g.label) + '</td><td class="num">' + eur(p) + '</td><td></td><td class="num">' + eur(a) + (open ? ' <span class="muted">+ ' + open + ' offen</span>' : '') + '</td><td colspan="2"></td></tr>';
+        var gp = g.rows.filter(function (x) { return hasProv(x.k); });
+        var p = sum(gp, PV), a = sum(gp, PO);
+        var open = gp.filter(function (x) { return x.k.payout === null; }).length, known = gp.length - open;
+        var aTxt = !gp.length ? '<span class="muted">–</span>'
+          : !known ? '<span class="muted">Faktor offen</span>'
+          : eur(a) + (open ? '<br><span class="muted small">+ ' + open + ' ohne Faktor</span>' : '');
+        h += '<tr class="month"><td colspan="' + (B.bulk ? 4 : 3) + '">' + esc(g.label) + '</td><td class="num">' + (gp.length ? eur(p) : '<span class="muted">–</span>') + '</td><td></td><td class="num">' + aTxt + '</td><td colspan="2"></td></tr>';
         g.rows.forEach(function (x) { h += contractRow(x.c, x.k); });
       });
     } else list.forEach(function (x) { h += contractRow(x.c, x.k); });
@@ -3779,7 +3836,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var k = x.k;
       if (yearOf(x.c.signed) === Y) { var r = rows[new Date(x.c.signed).getMonth()]; r.n++; r.prov += k.prov; }
       var e = expIdx(k.m);
-      if (e !== null && Math.floor(e / 12) === Y && k.mode !== 'none' && !(k.m.legacy && k.m.billed)) {
+      if (e !== null && Math.floor(e / 12) === Y && hasProv(k) && !(k.m.legacy && k.m.billed)) {
         var r2 = rows[e % 12]; r2.en++;
         if (k.payout !== null) r2.exp += k.payout; else r2.enoF++;
       }
@@ -3790,13 +3847,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       r.paid += pp.amount || 0; r.pc++;
     });
     var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, blank());
-    var pipe = all.filter(function (x) { return !x.k.m.installed && !x.k.m.billed && x.k.mode !== 'none'; });
+    var pipe = all.filter(function (x) { return !x.k.m.installed && !x.k.m.billed && hasProv(x.k); });
     var pipeSum = round2(pipe.reduce(function (a, x) { return a + (x.k.payout !== null ? x.k.payout : x.k.prov); }, 0));
     var lag = payLag();
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Jahresübersicht' }]);
+    var h = provNav('year');
     h += '<div class="biz-top"><div><h1>Jahresübersicht ' + Y + '</h1><p class="sub">Ablauf: Vertrag › Installation › erste Abo-Abrechnung › Provision. „Erwartet“ setzt die Provision ' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat an, deshalb landen Verträge vom Jahresende in der Zahlung des Folgejahres. Ändern unter Regeln.</p></div>' +
       '<div class="biz-actions"><label class="sr" for="yYearSel">Jahr</label><select id="yYearSel" class="sel">' + years.map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
-      '<button type="button" class="btn" data-act="modview">Module</button><button type="button" class="btn primary" data-act="paynew">Zahlung eintragen</button></div></div>';
+      '</div></div>';
     h += '<div class="tiles">' +
       tile('Verkauft (Provision)', eur(round2(tot.prov)), tot.n + (tot.n === 1 ? ' Vertrag unterschrieben' : ' Verträge unterschrieben')) +
       tile('Erwartet (Auszahlung)', eur(round2(tot.exp)), tot.en + (tot.en === 1 ? ' Vertrag' : ' Verträge') + (tot.enoF ? ', ' + tot.enoF + ' ohne Faktor' : ''), tot.enoF ? 'wait' : '') +
@@ -3810,7 +3867,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var empty = !r.n && !r.pc && !r.en;
       var diff = r.pc && r.en && !r.enoF ? round2(r.paid - r.exp) : null;
       h += '<tr' + (empty ? ' class="dim"' : '') + (i === cm && Y === cy ? ' aria-current="true"' : '') + '><td>' + (r.n ? '<button type="button" class="linkish" data-act="modmonth" data-y="' + Y + '" data-m="' + i + '">' + MONTHS[i] + '</button>' : MONTHS[i]) + '</td>' +
-        '<td class="num">' + (r.n || '–') + '</td><td class="num">' + (r.n ? eur(round2(r.prov)) : '–') + '</td>' +
+        '<td class="num">' + (r.n || '–') + '</td><td class="num">' + (r.n ? (r.prov > 0.004 ? eur(round2(r.prov)) : '<span class="muted">keine</span>') : '–') + '</td>' +
         '<td class="num">' + (r.en ? eur(round2(r.exp)) + ' <span class="muted">(' + r.en + ')</span>' + (r.enoF ? '<br><span class="muted">' + r.enoF + ' ohne Faktor</span>' : '') : '–') + '</td>' +
         '<td class="num">' + (r.pc ? eur(round2(r.paid)) : (i <= cm && i > firstPay ? '<span class="muted">keine Zahlung</span>' : '–')) + '</td>' +
         '<td class="num">' + (diff === null ? '–' : Math.abs(diff) <= PAY_TOL ? '<span class="pill okp">passt</span>' : '<span class="pill warn">' + (diff > 0 ? '+' : '') + eur(diff) + '</span>') + '</td></tr>';
@@ -3822,7 +3879,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   /* every PDF in the signed folder and what became of it */
   function viewFiles() {
     var st = B.scanStats || { files: 0, failed: [], merged: 0 };
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Dateien im Ordner' }]);
+    var h = provNav('files');
     h += '<div class="biz-top"><div><h1>Dateien im Ordner „' + esc(F.outDir ? F.outDir.name : 'Unterschrieben') + '“</h1><p class="sub">Alle PDFs, die die App gefunden hat, auch in Unterordnern. Gelesen ' + (st.at ? 'um ' + new Date(st.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '–') + '.</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="rescan">Neu einlesen</button></div></div>';
     var rows = [];
@@ -3884,7 +3941,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var years = Array.from(ys).sort(function (a, b) { return b - a; });
     var r = moduleStats(Y, M, sec), per = sec === 'monthly' ? ' /Monat' : '';
     var title = (M >= 0 ? MONTHS[M] + ' ' : '') + Y;
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Verkaufte Module' }]);
+    var h = provNav('modules');
     h += '<div class="biz-top"><div><h1>Verkaufte Module ' + esc(title) + '</h1><p class="sub">Nach Unterschriftsdatum. Steckt das KI-Bundle im Paketpreis, zählt es als eigenes Modul.</p></div>' +
       '<div class="biz-actions"><label class="sr" for="modMonth">Monat</label><select id="modMonth" class="sel"><option value="-1"' + (M < 0 ? ' selected' : '') + '>Ganzes Jahr</option>' +
       MONTHS.map(function (n, i) { return '<option value="' + i + '"' + (i === M ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
@@ -3954,13 +4011,23 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function check(c, m, f, label) {
     return '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="' + f + '"' + (m[f] ? ' checked' : '') + '><span class="sr">' + label + '</span></label>';
   }
+  // provision / factor / payout cells; contracts without commission show why instead of 0,00 €
+  function provCells(c, k, plain) {
+    var z = zeroInfo(c, k);
+    if (z) {
+      var t = z.kind === 'check' ? '<span class="pill warn" title="' + esc(z.why) + '">Provision nicht erkannt</span>' : '<span class="muted small">' + esc(z.why) + '</span>';
+      return '<td class="num">' + (z.kind === 'check' ? '' : '<span class="muted">–</span><br>') + t + '</td><td class="num"><span class="muted">–</span></td><td class="num"><span class="muted">–</span></td>';
+    }
+    var nd = !plain && B.noDisc;
+    return '<td class="num">' + eur(nd ? k.listProv : k.prov) + (!plain && k.discLoss > 0.004 ? '<br><span class="muted small">' + (nd ? 'mit Rabatt ' + eur(k.prov) : 'ohne Rabatt ' + eur(k.listProv)) + '</span>' : '') + '</td>' +
+      '<td class="num">' + factorInput(c, k.m) + '</td>' +
+      '<td class="num">' + (k.payout === null ? '<span class="muted">Faktor fehlt</span>' : eur(nd ? k.listPayout : k.payout) + (!plain && k.discLoss > 0.004 && k.payout !== null ? '<br><span class="muted small">' + (nd ? 'mit Rabatt ' + eur(k.payout) : 'ohne Rabatt ' + eur(k.listPayout)) + '</span>' : '')) + '</td>';
+  }
   function contractRow(c, k) {
     return '<tr>' + (B.bulk ? '<td class="selc"><input type="checkbox" data-sel="' + esc(c.key) + '"' + (B.sel.has(c.key) ? ' checked' : '') + ' aria-label="auswählen"></td>' : '') + '<td>' + fmtDate(c.signed) + '</td>' +
       '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName) + '</button>' + (c.custNo ? '<br><span class="muted small">KD ' + esc(c.custNo) + '</span>' : '') + '</td>' +
       '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button> ' + statusPills(c, k) + '</td>' +
-      '<td class="num">' + eur(B.noDisc ? k.listProv : k.prov) + (k.discLoss > 0.004 ? '<br><span class="muted small">' + (B.noDisc ? 'mit Rabatt ' + eur(k.prov) : 'ohne Rabatt ' + eur(k.listProv)) + '</span>' : '') + '</td>' +
-      '<td class="num">' + factorInput(c, k.m) + '</td>' +
-      '<td class="num">' + eur(B.noDisc ? k.listPayout : k.payout) + (k.discLoss > 0.004 && k.payout !== null ? '<br><span class="muted small">' + (B.noDisc ? 'mit Rabatt ' + eur(k.payout) : 'ohne Rabatt ' + eur(k.listPayout)) + '</span>' : '') + '</td>' +
+      provCells(c, k) +
       '<td>' + check(c, k.m, 'installed', 'Installiert') + '</td>' +
       '<td>' + check(c, k.m, 'billed', 'Abgerechnet') + '</td></tr>';
   }
@@ -3970,7 +4037,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!c) return '<div class="panel pad-in"><p>Dieser Vertrag ist nicht mehr im Ordner.</p></div>';
     var k = calc(c), p = c.parsed;
     var cname = c.custLabel || c.custName || 'Kunde nicht erkannt';
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: cname, go: 'customer:' + c.custKey }, { label: c.offerNo ? 'Angebot ' + c.offerNo : c.file.name }]);
+    var h = provNav('') + crumbs([{ label: 'Provision', go: 'overview' }, { label: cname, go: 'customer:' + c.custKey }, { label: c.offerNo ? 'Angebot ' + c.offerNo : c.file.name }]);
     h += '<div class="biz-top"><div><h1>' + esc(c.offerNo ? 'Angebot ' + c.offerNo : c.file.name) + '</h1><p class="sub">' + esc(cname) + '</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="pdf" data-key="' + esc(c.key) + '">PDF ansehen</button></div></div>';
     if (c.linked) {
@@ -3999,10 +4066,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         (k.mode === 'manual' ? '<label class="sr" for="po-' + esc(c.key) + '">Provision manuell</label><input id="po-' + esc(c.key) + '" class="factor wide" type="text" inputmode="decimal" data-key="' + esc(c.key) + '" data-f="provOverride" value="' + esc(k.m.provOverride === null || k.m.provOverride === undefined ? '' : deNum(k.m.provOverride.toFixed(2))) + '" placeholder="' + esc(deNum(k.auto.toFixed(2))) + '">' : '') +
         (k.mode === 'auto' ? '<label class="chk existing"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="existing"' + (k.existing ? ' checked' : '') + '> Bestandskunde</label>' : '') +
         '<span class="s">' + (k.mode === 'none' ? 'Für diesen Vertrag gibt es keine Provision' : k.mode === 'manual' ? 'Nach Regeln wären es ' + eur(k.auto)
-          : k.existing ? 'Nur Zusatzprodukte zählen: ' + esc(addonNames()) : 'Nach Regeln berechnet') + '</span>' +
+          : zeroInfo(c, k) ? esc(zeroInfo(c, k).why) : k.existing ? 'Nur Zusatzprodukte zählen: ' + esc(addonNames()) : 'Nach Regeln berechnet') + '</span>' +
         (k.discLoss > 0.004 ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listProv) + ' (' + eur(k.discLoss) + ' mehr)' + (k.discount ? '. Rabatt im Angebot: ' + eur(k.discount) + ' pro Monat' : '') + '.</span>' : '') + '</div>' +
       '<div class="stat"><label class="k" for="f-' + esc(c.key) + '">Faktor</label>' + factorInput(c, k.m).replace('<input ', '<input id="f-' + esc(c.key) + '" ') + '<span class="s">meist 0,6 bis 1,2</span></div>' +
-      '<div class="stat"><span class="k">Auszahlung</span><span class="v">' + eur(k.payout) + '</span><span class="s">' + (k.payout === null ? 'Faktor fehlt noch' : 'Provision × Faktor') + '</span>' +
+      '<div class="stat"><span class="k">Auszahlung</span><span class="v">' + eur(k.payout) + '</span><span class="s">' + (zeroInfo(c, k) ? 'keine Provision, kein Faktor nötig' : k.payout === null ? 'Faktor fehlt noch' : 'Provision × Faktor') + '</span>' +
         (k.discLoss > 0.004 && k.listPayout !== null ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listPayout) + ' (' + eur(round2(k.listPayout - k.payout)) + ' mehr).</span>' : '') + '</div>' +
       '<div class="stat"><span class="k">Status</span>' +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (k.m.installed ? ' checked' : '') + '> Installiert</label>' +
@@ -4078,7 +4145,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!g) return '<div class="panel pad-in"><p>Kunde nicht gefunden.</p></div>';
     var rows = g.contracts.map(function (c) { return { c: c, k: calc(c) }; });
     var sum = function (f) { return round2(rows.reduce(function (a, x) { return a + (f(x) || 0); }, 0)); };
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: g.name }]);
+    var h = provNav('') + crumbs([{ label: 'Provision', go: 'overview' }, { label: g.name }]);
     var editName = B.editName === g.key || !g.hasName;
     var nameBox = !editName ? '' :
       '<div class="copybox edit name-box' + (g.hasName ? '' : ' missing') + '"><label class="k" for="custNameInput">' + (g.hasName ? 'Kundenname' : 'Kein Kundenname erkannt') + '</label>' +
@@ -4098,12 +4165,16 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           '<input id="custNoInput" class="txt cv-in" type="text" inputmode="numeric" autocomplete="off" value="' + esc(g.no || '') + '" placeholder="z. B. 1006213" data-group="' + esc(g.key) + '">' +
           '<button type="button" class="btn small primary" data-act="saveno" data-key="' + esc(g.key) + '">Speichern</button>' +
           (g.no ? '<button type="button" class="btn small quiet" data-act="cancelno">Abbrechen</button>' : '') + '</div>') + '</div>';
-    h += '<div class="tiles">' + tile('Verträge', String(rows.length), '') + tile('Provision', eur(sum(function (x) { return x.k.prov; })), '') +
-      tile('Auszahlung (Faktor bekannt)', eur(sum(function (x) { return x.k.payout; })), '') + '</div>';
+    var cp = rows.filter(function (x) { return hasProv(x.k); }), cnf = cp.filter(function (x) { return x.k.payout === null; }).length;
+    var cOpen = cp.filter(function (x) { return !x.k.m.billed; });
+    h += '<div class="tiles">' + tile('Verträge', String(rows.length), rows.length - cp.length ? (rows.length - cp.length) + ' ohne Provision' : '') + tile('Provision', eur(sum(function (x) { return x.k.prov; })), '') +
+      (cp.length ? tile('Auszahlung', eur(sum(function (x) { return x.k.payout; })), cnf ? cnf + ' mit Faktor offen' : 'Provision × Faktor', cnf ? 'wait' : '') +
+        tile('Offen', eur(round2(cOpen.reduce(function (a, x) { return a + (x.k.payout !== null ? x.k.payout : x.k.prov); }, 0))), cOpen.length ? cOpen.length + ' nicht abgerechnet' : 'alles abgerechnet')
+        : tile('Auszahlung', '–', 'keine Verträge mit Provision')) + '</div>';
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Datum</th><th>Angebot</th><th class="num">Provision</th><th class="num">Faktor</th><th class="num">Auszahlung</th><th>Installiert</th><th>Abgerechnet</th></tr></thead><tbody>';
     rows.forEach(function (x) {
       h += '<tr><td>' + fmtDate(x.c.signed) + '</td><td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(shortLabel(x.c)) + '</button> ' + statusPills(x.c, x.k) + '</td>' +
-        '<td class="num">' + eur(x.k.prov) + '</td><td class="num">' + factorInput(x.c, x.k.m) + '</td><td class="num">' + eur(x.k.payout) + '</td>' +
+        provCells(x.c, x.k, true) +
         '<td>' + check(x.c, x.k.m, 'installed', 'Installiert') + '</td><td>' + check(x.c, x.k.m, 'billed', 'Abgerechnet') + '</td></tr>';
     });
     h += '</tbody></table></div></div>';
@@ -4130,7 +4201,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   function viewRules() {
     var rules = B.data.rules;
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Regeln' }]);
+    var h = provNav('rules');
     h += '<div class="biz-top"><div><h1>Provisionsregeln</h1><p class="sub">Für jede Position gilt die erste passende Regel von oben, deren Zeitraum zum Unterschriftsdatum passt („gilt ab“ / „gilt bis“, leer = unbegrenzt). „Betrag“ ist bei monatlichen Positionen der Monatsbeitrag. Bei Verträgen mit dem Häkchen „Bestandskunde“ zählen nur die Regeln, die in der Spalte „Bestandskunde“ abgehakt sind.</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="addrule">Regel hinzufügen</button><button type="button" class="btn" data-act="resetrules">Standard wiederherstellen</button></div></div>';
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl rules"><thead><tr><th>Bereich</th><th>Position enthält</th><th>Berechnung</th><th class="num">Wert</th><th>Gilt ab</th><th>Gilt bis</th><th class="ctr">Bestandskunde</th><th></th></tr></thead><tbody>';
@@ -4437,13 +4508,6 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     });
     return out.sort(function (a, b) { return b.diff - a.diff; });
   }
-  function partialButton() {
-    try {
-      if (!statements().length) return '';
-      var n = partialCustomers().filter(function (r) { return r.state === 'alert'; }).length;
-      return '<button type="button" class="btn" data-act="partialview">Teilzahlungen' + (n ? ' <span class="pill warn">' + n + '</span>' : '') + '</button>';
-    } catch (e) { return ''; }
-  }
   function partialFor(no) {
     if (!no || !statements().length) return null;
     return partialCustomers().find(function (r) { return r.g.no === no; }) || null;
@@ -4467,7 +4531,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var cfg = partialSettings(), all = partialCustomers();
     var alert = all.filter(function (r) { return r.state === 'alert'; }), watch = all.filter(function (r) { return r.state === 'watch'; });
     var sum = function (arr) { return round2(arr.reduce(function (a, r) { return a + r.diff; }, 0)); };
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Teilzahlungen' }]);
+    var h = provNav('partial');
     h += '<div class="biz-top"><div><h1>Teilzahlungen</h1><p class="sub">Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam. ' +
       'Erwartet ist die Auszahlung (Provision × Faktor) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.</p></div>' +
       '<div class="biz-actions"><label class="fld lagfld" for="partialMonths"><span>Seit mindestens … Monaten nichts</span><input id="partialMonths" class="txt num-in" type="text" inputmode="numeric" value="' + cfg.months + '"></label>' +
@@ -4489,16 +4553,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* all contracts not paid yet, signed on or after a chosen date */
   function viewOpen() {
-    var from = (B.data.settings && B.data.settings.openFrom) || (new Date().getFullYear() + '-01-01');
-    var list = B.contracts.filter(function (c) { return isoOf(c.signed) >= from; })
-      .map(function (c) { return { c: c, k: calc(c) }; })
-      .filter(function (x) { return !x.k.m.billed && x.k.mode !== 'none' && x.k.prov > 0; })
-      .sort(function (a, b) { return a.c.signed - b.c.signed; });
+    var ol = openList(), from = ol.from, list = ol.list;
     var sum = function (fn) { return round2(list.reduce(function (a, x) { return a + (fn(x) || 0); }, 0)); };
     var withF = list.filter(function (x) { return x.k.payout !== null; });
     var unmatched = [];
     statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched) unmatched.push({ l: l, pp: pp }); }); });
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Offene Provisionen' }]);
+    var h = provNav('open');
     h += '<div class="biz-top"><div><h1>Offene Provisionen</h1><p class="sub">Verträge ohne Zahlung, unterschrieben ab dem gewählten Datum. ' +
       (F.provDir ? 'Neue Provisionsabrechnungen im Ordner „' + esc(F.provDir.name) + '“ werden automatisch zugeordnet.' : 'Wähle den Ordner mit den Provisionsabrechnungen, dann werden Zahlungen automatisch zugeordnet.') + '</p></div>' +
       '<div class="biz-actions"><label class="fld lagfld" for="openFrom"><span>Alle offenen ab</span><input id="openFrom" class="txt date-in" type="date" value="' + esc(from) + '"></label>' +
@@ -4518,7 +4578,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         h += '<tr><td>' + fmtDate(x.c.signed) + '</td>' +
           '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(x.c.custKey) + '">' + esc(x.c.custLabel || x.c.custName || '') + '</button>' + (x.c.custNo ? '<br><span class="muted small">KD ' + esc(x.c.custNo) + '</span>' : '') + '</td>' +
           '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(shortLabel(x.c)) + '</button></td>' +
-          '<td class="num">' + eur(x.k.prov) + '</td><td class="num">' + factorInput(x.c, x.k.m) + '</td><td class="num">' + eur(x.k.payout) + '</td>' +
+          provCells(x.c, x.k, true) +
           '<td>' + check(x.c, x.k.m, 'installed', 'Installiert') + '</td><td>' + (e !== null ? esc(idxLabel(e)) : '<span class="muted">–</span>') + '</td>' +
           '<td>' + check(x.c, x.k.m, 'billed', 'Abgerechnet') + '</td></tr>';
       });
@@ -4547,7 +4607,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function viewPayment() {
     var p = B.pay || (B.pay = newPay());
-    var h = crumbs([{ label: 'Provision', go: 'overview' }, { label: 'Zahlung eintragen' }]);
+    var h = provNav('payment');
     h += '<div class="biz-top"><div><h1>Zahlung eintragen</h1><p class="sub">Trag den Betrag aus deiner Monatsabrechnung ein. Mit „Nur eintragen“ landet er direkt in der Jahresübersicht. Mit „Passende Verträge suchen“ sucht die App unter allen noch nicht abgerechneten Verträgen eine passende Kombination, auch unter denen, die nicht als installiert markiert sind. Abweichungen bis ' + PAY_TOL + ' € gelten als Rundung.</p></div></div>';
     h += '<div class="panel pad-in"><div class="payform">' +
       '<label class="fld"><span>Betrag (€)</span><input id="payAmount" class="txt big" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 2.694,56" value="' + esc(p.amount === null || p.amount === undefined ? '' : deNum(p.amount.toFixed(2))) + '"></label>' +
@@ -4634,6 +4694,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       toast('Zahlung ohne Zuordnung gespeichert.'); renderBiz(); return;
     }
     if (act === 'openview') { openBiz({ kind: 'open' }); return; }
+    if (act === 'nav') { var nv = b.dataset.v; if (nv === 'modules') modState(); openBiz({ kind: nv }); return; }
     if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
     if (act === 'pickprov') { pick('prov'); return; }
     if (act === 'provperm') {
