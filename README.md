@@ -115,7 +115,7 @@ Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene
 - Monatsgruppen nach Unterschriftsdatum; fehlen in einem Monat alle Faktoren, steht dort „Faktor offen“ statt 0,00 €
 - pro Vertrag: Provision, **Faktor** (zum Eintragen, sobald er bekannt ist), Auszahlung = Provision × Faktor
 - Häkchen **Installiert** und **Abgerechnet** (mit Datum)
-- Vermerk *Faktor offen*, und *prüfen*, wenn die gelesenen Positionen nicht zur Gesamtsumme im Angebot passen
+- Vermerk *Faktor offen*, und *prüfen*, wenn die gelesenen Positionen nicht zur Gesamtsumme im Angebot passen. Das gilt nur für Bereiche, die Provision bringen (standardmäßig die monatlichen Positionen). Weicht nur die Summe bei Einmalig oder Dienstleistung ab, steht im Vertrag ein Hinweis, aber kein „prüfen“.
 - **Verträge ohne Provision** (z. B. nur Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und dem Grund statt mit 0,00 €. Sie zählen nicht als „Faktor offen“ oder „offen“ und erscheinen nicht unter *Nicht abgerechnet*.
 - Konnte die App aus einem Vertrag keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“. Der Filter **Prüfen** zeigt alle Verträge, die einen Blick brauchen.
 - **CSV** öffnet sich direkt in Excel
@@ -155,6 +155,7 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 - Jede Gutschrift wird nur einmal gebucht, auch wenn dieselbe Nummer unter einem anderen Dateinamen noch einmal im Ordner liegt.
 - In der Kundenübersicht stehen unter **Provisionsabrechnungen** alle Zeilen des Kunden mit dem zugeordneten Vertrag.
 - Was nicht passt (Kunde ohne Vertrag in der App, Teilzahlung, laufende Provision), steht unter **Offen → Zahlungen ohne Zuordnung**. Gehört eine solche Zahlung zu einem Vertrag, dort das Häkchen „Abgerechnet“ von Hand setzen.
+- **Automatischer Nachabgleich:** Positionen, die beim Einlesen keinen Vertrag gefunden haben, versucht die App bei jeder Änderung erneut zuzuordnen, z. B. wenn der Vertrag später im Ordner landet, ein Faktor oder eine Kundennummer eingetragen wird oder „Abgerechnet“ entfernt wird. Erst pro Abrechnung, dann alle offenen Positionen eines Kunden über mehrere Abrechnungen zusammen. Passt es, wird der Vertrag abgehakt und eine Meldung erscheint.
 - **Neu zuordnen** in der Zahlungsliste macht die Zuordnung einer Gutschrift rückgängig und gleicht sie neu ab, z. B. nachdem ein fehlender Vertrag eingelesen wurde.
 
 **Offene Provisionen:** Reiter **Offen** in der Provisionsleiste. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.

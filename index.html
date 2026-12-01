@@ -658,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 37</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 38</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3195,6 +3195,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     clearTimeout(B.saveT);
     B.saveT = setTimeout(async function () {
       if (!B.dataOk || !F.outDir) return;
+      // every change (factor, customer number, contract read in …) gives unmatched statement lines another chance
+      var rn = 0;
+      try { if (typeof rematchStatements === 'function') rn = rematchStatements(); } catch (e) { console.warn(e); }
+      if (rn) setTimeout(function () {
+        toast(rn + (rn === 1 ? ' Position' : ' Positionen') + ' aus Provisionsabrechnungen jetzt zugeordnet und abgehakt.', { ms: 6000 });
+        renderBiz(); renderCustomers();
+      }, 0);
       try {
         var fh = await F.outDir.getFileHandle(DATA_FILE, { create: true });
         var w = await fh.createWritable();
@@ -3358,7 +3365,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo) return true;
     if (!c.custNo) return true;
     if (!c.custName && !(mm && mm.custName)) return true;
-    return Object.keys(p.check || {}).some(function (k) { return !p.check[k]; });
+    return badChecks(c).length > 0;
+  }
+  // a section matters for the commission only if some rule for it pays (default: only monthly)
+  function provSection(sec, when) {
+    return B.data.rules.some(function (r) { return r.sec === sec && r.type !== 'none' && ruleActive(r, when); });
+  }
+  function badChecks(c) {
+    var p = c.parsed || {};
+    return Object.keys(p.check || {}).filter(function (k) { return !p.check[k] && provSection(k, c.signed); });
   }
 
   // does this contract bring commission at all? (0 € e.g. Sonderaktion, Bestandskunde without add-on, unreadable scan)
@@ -4111,9 +4126,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       h += '</tbody><tfoot><tr><td colspan="5">Provision laut Regeln</td><td class="num">' + eur(k.auto) + '</td></tr></tfoot></table></div>';
       var chk = Object.keys(p.check || {});
       if (chk.length) {
-        var bad = chk.filter(function (x) { return !p.check[x]; });
+        var bad = badChecks(c), soft = chk.filter(function (x) { return !p.check[x] && bad.indexOf(x) < 0; });
         h += '<p class="tbl-note' + (bad.length ? ' bad' : '') + '">' + (bad.length
           ? 'Achtung: Die gelesenen Positionen ergeben bei ' + bad.map(function (x) { return SEC_NAME[x]; }).join(', ') + ' nicht die Gesamtsumme im Angebot. Bitte das PDF prüfen.'
+          : soft.length ? 'Bei ' + soft.map(function (x) { return SEC_NAME[x]; }).join(', ') + ' ergeben die gelesenen Positionen nicht genau die Summe im Angebot. Für die Provision spielt das keine Rolle.'
           : 'Alle Positionen gelesen, die Summen stimmen mit dem Angebot überein.') + '</p>';
       }
       h += '</div>';
@@ -4385,24 +4401,64 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
                 amount: st.total !== null && st.total !== undefined ? st.total : round2(st.lines.reduce(function (a, l) { return a + l.prov; }, 0)),
                 note: 'Provisionsabrechnung' + (st.no ? ' ' + st.no : ''), contracts: [], factorsSet: [], installedSet: [],
                 stmt: { no: st.no, until: st.until, date: st.date, file: f.name, path: f.path || '', key: stmtKey(f), sumOk: st.sumOk, lines: clone(st.lines) } };
-    var byCust = {};
-    pay.stmt.lines.forEach(function (l) { (byCust[l.custNo] = byCust[l.custNo] || []).push(l); });
-    Object.keys(byCust).forEach(function (no) {
-      var ls = byCust[no], target = round2(ls.reduce(function (a, l) { return a + l.prov; }, 0));
-      var res = target > PAY_TOL ? findCombos(target, month, function (c) { return c.custNo === no; }) : { results: [] };
-      var best = res.results[0];
-      ls.forEach(function (l) { l.matched = !!best; l.contracts = best ? best.items.map(function (x) { return x.c.key; }) : []; l.ambiguous = res.results.length > 1; });
-      if (!best) return;
-      best.items.forEach(function (x) {
-        var m = meta(x.c);
-        if (!x.known && best.factor !== null) { m.factor = best.factor; pay.factorsSet.push(x.c.key); }
-        if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
-        m.billed = true; m.billedAt = when; m.paymentId = pay.id;
-        pay.contracts.push(x.c.key);
-      });
-    });
+    pay.stmt.lines.forEach(function (l) { l.matched = false; l.contracts = []; });
     B.data.payments.push(pay);
+    matchLines(pay, pay.stmt.lines);
     return pay;
+  }
+  // matches statement lines of one customer (summed) against his open contracts and books them on the payment
+  function matchLines(pay, ls) {
+    var no = ls[0] && ls[0].custNo; if (!no) return false;
+    var target = round2(ls.reduce(function (a, l) { return a + (l.prov || 0); }, 0));
+    if (target <= PAY_TOL) return false;
+    var res = findCombos(target, pay.month, function (c) { return c.custNo === no; });
+    var best = res.results[0];
+    if (!best) return false;
+    var day = pay.date || isoToday(), when = new Date(day + 'T12:00:00').getTime();
+    ls.forEach(function (l) { l.matched = true; l.contracts = best.items.map(function (x) { return x.c.key; }); l.ambiguous = res.results.length > 1; });
+    best.items.forEach(function (x) {
+      var m = meta(x.c);
+      if (!x.known && best.factor !== null) { m.factor = best.factor; pay.factorsSet.push(x.c.key); }
+      if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
+      m.billed = true; m.billedAt = when; m.paymentId = pay.id;
+      pay.contracts.push(x.c.key);
+    });
+    return true;
+  }
+  function groupByCust(ls) {
+    var by = {};
+    ls.forEach(function (l) { if (!l.matched && l.custNo) (by[l.custNo] = by[l.custNo] || []).push(l); });
+    return by;
+  }
+  /* lines that found no contract when the statement was read are tried again whenever something changes
+     (contract read in later, factor or customer number entered, "Abgerechnet" removed …):
+     first per statement, then all open lines of a customer together (payments spread over several statements) */
+  function rematchStatements() {
+    if (!B.data || !B.scanned || !B.contracts.length) return 0;
+    var n = 0, sts = statements();
+    sts.forEach(function (pp) {
+      var by = groupByCust(pp.stmt.lines);
+      Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no])) n += by[no].length; });
+    });
+    var all = {};
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo) (all[l.custNo] = all[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    Object.keys(all).forEach(function (no) {
+      var xs = all[no];
+      if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
+      var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
+      if (matchLines(last, xs.map(function (x) { return x.l; }))) n += xs.length;
+    });
+    return n;
+  }
+  function runRematch() {
+    var n = 0;
+    try { n = rematchStatements(); } catch (e) { console.warn(e); }
+    if (n) {
+      saveData();
+      toast(n + (n === 1 ? ' Position' : ' Positionen') + ' aus Provisionsabrechnungen jetzt zugeordnet und abgehakt.', { ms: 6000 });
+      renderBiz(); renderCustomers();
+    }
+    return n;
   }
   async function checkStatements() {
     if (!F.provDir || F.state !== 'ready' || !B.scanned || !B.data || !B.dataOk) return;
@@ -4437,6 +4493,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
             ' eingelesen: ' + nm + ' von ' + nl + ' Positionen zugeordnet.', { ms: 7000, actionLabel: 'Offene anzeigen', action: function () { openBiz({ kind: 'open' }); } });
       renderBiz(); renderCustomers();
     }
+    if (statements().length) runRematch();
     if (ST.again) { ST.again = false; checkStatements(); }
   }
   function redoStatement(id) {
