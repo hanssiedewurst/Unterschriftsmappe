@@ -658,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 40</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 41</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3397,6 +3397,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo) return true;
     if (!c.custNo) return true;
     if (!c.custName && !(mm && mm.custName)) return true;
+    if (c.signedSrc === 'file' && dateIssue(c)) return true;
     return badChecks(c).length > 0;
   }
   // a section matters for the commission only if some rule for it pays (default: only monthly)
@@ -3469,7 +3470,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var custNo = cust.no || noFromOffer;
     return {
       key: parsed.offerNo ? 'A:' + parsed.offerNo : 'F:' + f.path + '/' + f.name,
-      file: f, parsed: parsed, signed: signed, offerNo: parsed.offerNo || '',
+      file: f, parsed: parsed, signed: signed, detSigned: signed, signedSrc: m ? 'name' : 'file', detSignedSrc: m ? 'name' : 'file', offerNo: parsed.offerNo || '',
       custKey: custNo ? 'K:' + custNo : 'N:' + (cust.name || f.name).toLowerCase(),
       custName: cust.name || '', custNo: custNo, custNoSource: cust.no ? 'pdf' : noFromOffer ? 'offer' : '',
       noFromOffer: noFromOffer, address: cust.address || [], older: 0,
@@ -3565,6 +3566,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var m = B.data && B.data.contracts[c.key];
       if (m && m.custNo) { c.custNo = m.custNo; c.custNoSource = 'manual'; c.custKey = 'K:' + m.custNo; }
       else { c.custNo = c.det.no; c.custNoSource = c.det.source; c.custKey = c.det.key; }
+      // signing date entered by hand wins over file name / file date
+      if (c.detSigned === undefined) { c.detSigned = c.signed; c.detSignedSrc = c.signedSrc || 'name'; }
+      if (m && m.signedAt) { c.signed = m.signedAt; c.signedSrc = 'manual'; }
+      else { c.signed = c.detSigned; c.signedSrc = c.detSignedSrc; }
     });
   }
   function saveCustomerNo(groupKey, value) {
@@ -3699,7 +3704,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (k.m.legacy && k.m.billed) out.push('<span class="pill">Altbestand</span>');
     if (c.parsed.noText && !c.linked) out.push('<span class="pill warn">Scan</span>');
     else if (c.linked) out.push('<span class="pill">Scan · Original verknüpft</span>');
-    if (needsCheck(c) && !(c.parsed.noText && !c.linked)) out.push('<span class="pill warn">prüfen</span>');
+    if (dateIssue(c)) out.push('<span class="pill warn" title="Unterschriftsdatum liegt nach der ersten Abrechnung">Datum prüfen</span>');
+    else if (needsCheck(c) && !(c.parsed.noText && !c.linked)) out.push('<span class="pill warn">prüfen</span>');
     return out.join(' ');
   }
   function renderBiz() {
@@ -4137,10 +4143,19 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo ? ' – Achtung: laut Angebotsnummer ' + c.noFromOffer : '') : '–') +
       fact('Adresse', c.address.join(', ') || '–') +
       fact('Angebotsdatum', p.offerDate || '–') +
-      fact('Unterschrieben', fmtDate(c.signed)) +
+      '<div class="fact"><label class="k" for="sa-' + esc(c.key) + '">Unterschrieben</label><input id="sa-' + esc(c.key) + '" class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="signedAt" value="' + esc(isoOf(c.signed)) + '">' +
+        '<span class="muted small">' + (c.signedSrc === 'manual' ? 'von Hand geändert · <button type="button" class="linkish" data-act="resetsigned" data-key="' + esc(c.key) + '">' + esc('zurück auf ' + fmtDate(c.detSigned)) + '</button>'
+          : c.signedSrc === 'name' ? 'aus dem Dateinamen' : 'Dateidatum, kein Datum im Dateinamen – bitte prüfen') + '</span></div>' +
       fact('Laufzeit', p.term || '–') +
       fact('Datei', (c.file.path ? c.file.path + ' › ' : '') + c.file.name + (c.older ? ' (dazu ' + c.older + ' ältere Fassung' + (c.older > 1 ? 'en' : '') + ')' : '')) +
       '</div></div>';
+    var di = dateIssue(c);
+    if (di) {
+      h += '<div class="panel pad-in warnbox"><div class="ki-row"><p><strong>Datum passt nicht:</strong> Unterschrieben am ' + fmtDate(c.signed) + ', aber die Provisionsabrechnung ' + esc(di.first.no) +
+        ' enthält schon eine Rechnung vom ' + esc(isoToDmy(di.first.d)) + ' für diesen Kunden. Der Vertrag muss also früher unterschrieben worden sein.' +
+        (c.signedSrc === 'file' ? ' Das Datum stammt nur vom Dateidatum.' : '') + ' Datum oben unter „Unterschrieben“ ändern.</p>' +
+        (di.offer ? '<button type="button" class="btn small primary" data-act="setsigned" data-key="' + esc(c.key) + '" data-v="' + esc(di.offer) + '">Angebotsdatum ' + esc(isoToDmy(di.offer)) + ' übernehmen</button>' : '') + '</div></div>';
+    }
     if (k.noAddon && k.mode === 'auto') {
       h += '<div class="panel pad-in warnbox"><p><strong>Bestandskunde, aber kein Zusatzprodukt gefunden.</strong> In diesem Angebot steht keine Position, die bei Bestandskunden zählt (' + esc(addonNames()) + '), deshalb ergibt sich 0 €. Prüfe das Angebot, die Regeln oder trage die Provision manuell ein.</p></div>';
     }
@@ -4311,10 +4326,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   var PAY_TOL = 2; // differences up to 2 € count as rounding
   function isoToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function isoToDmy(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); }
-  function findCombos(target, month, only) {
+  function findCombos(target, month, only, billedToo) {
     var pm = /^(\d{4})-(\d{2})/.exec(month || ''), pIdx = pm ? Number(pm[1]) * 12 + Number(pm[2]) - 1 : null;
     var cands = B.contracts.filter(function (c) { return !only || only(c); }).map(function (c) { return { c: c, k: calc(c) }; })
-      .filter(function (x) { return x.k.mode !== 'none' && !x.k.m.billed && x.k.prov > 0; })
+      .filter(function (x) { return x.k.mode !== 'none' && (billedToo || !x.k.m.billed) && x.k.prov > 0; })
       .map(function (x) {
         var known = x.k.payout !== null;
         return { c: x.c, k: x.k, known: known, lo: known ? x.k.payout : round2(x.k.prov * 0.6), hi: known ? x.k.payout : round2(x.k.prov * 1.2) };
@@ -4379,6 +4394,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var pay = B.data.payments[i];
     (pay.contracts || []).forEach(function (key) {
       var m = B.data.contracts[key]; if (!m) return;
+      if ((pay.linkedSet || []).indexOf(key) >= 0) { if (m.paymentId === pay.id) delete m.paymentId; return; }
       if (m.paymentId === pay.id) { m.billed = false; m.billedAt = null; delete m.paymentId; }
       if ((pay.factorsSet || []).indexOf(key) >= 0) m.factor = null;
       if ((pay.installedSet || []).indexOf(key) >= 0) { m.installed = false; m.installedAt = null; }
@@ -4439,10 +4455,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return pay;
   }
   // matches statement lines of one customer (summed) against his open contracts and books them on the payment
-  function matchLines(pay, ls) {
+  function matchLines(pay, ls, linkBilled) {
     var no = ls[0] && ls[0].custNo; if (!no) return false;
     var target = round2(ls.reduce(function (a, l) { return a + (l.prov || 0); }, 0));
     if (target <= PAY_TOL) return false;
+    if (linkBilled) {
+      // contract already ticked "Abgerechnet" by hand (no payment linked): only link it, keep everything else
+      var r2 = findCombos(target, pay.month, function (c) { var mm = B.data.contracts[c.key]; return c.custNo === no && mm && mm.billed && !mm.paymentId; }, true);
+      var b2 = r2.results.find(function (x) { return !x.unknown; });
+      if (!b2) return false;
+      ls.forEach(function (l) { l.matched = true; l.contracts = b2.items.map(function (x) { return x.c.key; }); l.ambiguous = r2.results.length > 1; });
+      pay.linkedSet = pay.linkedSet || [];
+      b2.items.forEach(function (x) { meta(x.c).paymentId = pay.id; pay.contracts.push(x.c.key); pay.linkedSet.push(x.c.key); });
+      return true;
+    }
     var res = findCombos(target, pay.month, function (c) { return c.custNo === no; });
     var best = res.results[0];
     if (!best) return false;
@@ -4479,6 +4505,19 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
       var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
       if (matchLines(last, xs.map(function (x) { return x.l; }))) n += xs.length;
+    });
+    // still open: maybe the contract was ticked "Abgerechnet" by hand before the statement came in
+    sts.forEach(function (pp) {
+      var by = groupByCust(pp.stmt.lines);
+      Object.keys(by).forEach(function (no) { if (matchLines(pp, by[no], true)) n += by[no].length; });
+    });
+    var all2 = {};
+    sts.forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && l.custNo) (all2[l.custNo] = all2[l.custNo] || []).push({ l: l, pp: pp }); }); });
+    Object.keys(all2).forEach(function (no) {
+      var xs = all2[no];
+      if (new Set(xs.map(function (x) { return x.pp.id; })).size < 2) return;
+      var last = xs.reduce(function (a, x) { return String(x.pp.month) > String(a.pp.month) ? x : a; }, xs[0]).pp;
+      if (matchLines(last, xs.map(function (x) { return x.l; }), true)) n += xs.length;
     });
     return n;
   }
@@ -4549,6 +4588,21 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!m || !m.paymentId) return null;
     var pp = (B.data.payments || []).find(function (x) { return x.id === m.paymentId; });
     return pp && pp.stmt ? pp.stmt : null;
+  }
+
+  /* the signing date cannot be later than an invoice / statement that pays for the contract */
+  function dateIssue(c) {
+    if (!c.custNo) return null;
+    var first = null;
+    stmtLinesFor(c.custNo).forEach(function (x) {
+      if (x.l.matched && (x.l.contracts || []).indexOf(c.key) < 0) return; // belongs to another contract
+      var d = x.l.invDate || x.pp.stmt.date || x.pp.date;
+      if (d && (!first || d < first.d)) first = { d: d, no: x.pp.stmt.no || x.pp.stmt.file, inv: x.l.invoice };
+    });
+    if (!first || isoOf(c.signed) <= first.d) return null;
+    var om = /(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec((c.parsed && c.parsed.offerDate) || '');
+    var od = om ? om[3] + '-' + om[2].padStart(2, '0') + '-' + om[1].padStart(2, '0') : '';
+    return { first: first, offer: od && od <= first.d ? od : '' };
   }
 
   /* customers with partial commission payments: something came, a large gap remains, and nothing since */
@@ -4783,6 +4837,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       toast('Zahlung ohne Zuordnung gespeichert.'); renderBiz(); return;
     }
     if (act === 'openview') { openBiz({ kind: 'open' }); return; }
+    if (act === 'setsigned' || act === 'resetsigned') {
+      var cs = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (!cs) return;
+      var ms = meta(cs);
+      if (act === 'resetsigned') delete ms.signedAt; else ms.signedAt = new Date(b.dataset.v + 'T12:00:00').getTime();
+      applyManualNumbers(); saveData(); renderBiz(); renderCustomers();
+      toast('Unterschriftsdatum: ' + fmtDate(cs.signed) + '.'); return;
+    }
     if (act === 'nav') { var nv = b.dataset.v; if (nv === 'modules') modState(); openBiz({ kind: nv }); return; }
     if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
     if (act === 'pickprov') { pick('prov'); return; }
@@ -4969,6 +5030,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var m = meta(c);
     if (f === 'kiPrice') {
       m.kiPrice = t.value ? Number(t.value) : null;
+    } else if (f === 'signedAt') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { t.value = isoOf(c.signed); return; }
+      var ns = new Date(t.value + 'T12:00:00').getTime();
+      if (isoOf(ns) === isoOf(c.detSigned)) delete m.signedAt; else m.signedAt = ns;
+      applyManualNumbers(); toast('Unterschriftsdatum auf ' + fmtDate(ns) + ' geändert.');
     } else if (f === 'installedAt') {
       if (!t.value) { t.value = m.installedAt ? isoOf(m.installedAt) : ''; return; }
       m.installedAt = new Date(t.value + 'T12:00:00').getTime(); m.installed = true;
