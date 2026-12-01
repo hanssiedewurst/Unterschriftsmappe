@@ -661,7 +661,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 43</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 44</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3697,11 +3697,43 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       return p.go ? '<button type="button" class="linkish" data-go="' + esc(p.go) + '">' + esc(p.label) + '</button>' : '<span>' + esc(p.label) + '</span>';
     }).join('<span aria-hidden="true">›</span>') + '</nav>';
   }
+  /* "erledigt ohne Zahlung": provision that will not (fully) come, closed with a reason */
+  var CLOSE_REASONS = ['Storniert', 'Vor der Installation gekündigt', 'Mit anderem Vertrag verrechnet', 'Rest wird nicht verprovisioniert', 'Mit dem Vertrieb geklärt'];
+  function closeReasons() {
+    var seen = {};
+    Object.keys(B.data.contracts || {}).forEach(function (k) { var m = B.data.contracts[k]; if (m && m.closed && m.closed.reason) seen[m.closed.reason] = 1; });
+    return Object.keys(seen).concat(CLOSE_REASONS).filter(function (v, i, a) { return a.indexOf(v) === i; });
+  }
+  function closeContracts(list, reason) {
+    var now = Date.now();
+    list.forEach(function (c) {
+      var m = meta(c);
+      m.closed = { reason: reason, at: now };
+      if (!m.billed) { m.billed = true; m.billedAt = now; m.closedBilled = true; }
+    });
+  }
+  function reopenContract(c) {
+    var m = meta(c);
+    if (m.closedBilled) { m.billed = false; m.billedAt = null; }
+    delete m.closed; delete m.closedBilled;
+  }
+  function closeForm(id, label) {
+    if (B.closeEdit !== id) return '<button type="button" class="linkish small" data-act="closeedit" data-id="' + esc(id) + '">' + esc(label || 'ohne Zahlung erledigen …') + '</button>';
+    return '<span class="otheredit"><input class="txt" id="closeReason" list="closeList" placeholder="Begründung, z. B. Storniert" aria-label="Begründung" value="' + esc(B.closeLast || '') + '">' +
+      '<datalist id="closeList">' + closeReasons().map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' +
+      '<button type="button" class="btn small primary" data-act="closesave" data-id="' + esc(id) + '">Erledigt</button>' +
+      '<button type="button" class="btn small quiet" data-act="closecancel">Abbrechen</button></span>';
+  }
+  function closedNote(c, m) {
+    return '<span class="s"><span class="pill">erledigt</span> ' + esc(m.closed.reason) + ' · ' + fmtDate(m.closed.at) +
+      ' · <button type="button" class="linkish small" data-act="reopen" data-key="' + esc(c.key) + '">wieder öffnen</button></span>';
+  }
   function statusPills(c, k) {
     var out = [];
+    if (k.m.closed) out.push('<span class="pill" title="' + esc('Erledigt am ' + fmtDate(k.m.closed.at) + ': ' + k.m.closed.reason) + '">erledigt: ' + esc(k.m.closed.reason) + '</span>');
     var z = zeroInfo(c, k);
     if (z && z.kind === 'none') out.push('<span class="pill" title="' + esc(z.why) + '">keine Provision</span>');
-    else if (!z && (k.m.factor === null || k.m.factor === undefined)) out.push('<span class="pill wait">Faktor offen</span>');
+    else if (!z && !k.m.closed && (k.m.factor === null || k.m.factor === undefined)) out.push('<span class="pill wait">Faktor offen</span>');
     if (k.mode === 'manual') out.push('<span class="pill">manuell</span>');
     if (k.existing && k.mode === 'auto') out.push('<span class="pill">Bestandskunde</span>');
     if (k.m.legacy && k.m.billed) out.push('<span class="pill">Altbestand</span>');
@@ -3892,7 +3924,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var k = x.k;
       if (yearOf(x.c.signed) === Y) { var r = rows[new Date(x.c.signed).getMonth()]; r.n++; r.prov += k.prov; }
       var e = expIdx(k.m);
-      if (e !== null && Math.floor(e / 12) === Y && hasProv(k) && !(k.m.legacy && k.m.billed)) {
+      if (e !== null && Math.floor(e / 12) === Y && hasProv(k) && !(k.m.legacy && k.m.billed) && !(k.m.closed && !k.m.paymentId)) {
         var r2 = rows[e % 12]; r2.en++;
         if (k.payout !== null) r2.exp += k.payout; else r2.enoF++;
       }
@@ -4125,14 +4157,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           : zeroInfo(c, k) ? esc(zeroInfo(c, k).why) : k.existing ? 'Nur Zusatzprodukte zählen: ' + esc(addonNames()) : 'Nach Regeln berechnet') + '</span>' +
         (k.discLoss > 0.004 ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listProv) + ' (' + eur(k.discLoss) + ' mehr)' + (k.discount ? '. Rabatt im Angebot: ' + eur(k.discount) + ' pro Monat' : '') + '.</span>' : '') + '</div>' +
       '<div class="stat"><label class="k" for="f-' + esc(c.key) + '">Faktor</label>' + factorInput(c, k.m).replace('<input ', '<input id="f-' + esc(c.key) + '" ') + '<span class="s">meist 0,6 bis 1,2</span></div>' +
-      '<div class="stat"><span class="k">Auszahlung</span><span class="v">' + eur(k.payout) + '</span><span class="s">' + (zeroInfo(c, k) ? 'keine Provision, kein Faktor nötig' : k.payout === null ? 'Faktor fehlt noch' : 'Provision × Faktor') + '</span>' +
+      '<div class="stat"><span class="k">Auszahlung</span><span class="v">' + eur(k.payout) + '</span><span class="s">' + (zeroInfo(c, k) ? 'keine Provision, kein Faktor nötig' : k.payout === null ? (k.m.closed ? 'erledigt, Faktor nicht nötig' : 'Faktor fehlt noch') : 'Provision × Faktor') + '</span>' +
         (k.discLoss > 0.004 && k.listPayout !== null ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listPayout) + ' (' + eur(round2(k.listPayout - k.payout)) + ' mehr).</span>' : '') + '</div>' +
       '<div class="stat"><span class="k">Status</span>' +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (k.m.installed ? ' checked' : '') + '> Installiert</label>' +
         (k.m.installed ? '<label class="sr" for="ia-' + esc(c.key) + '">Installiert am</label><input id="ia-' + esc(c.key) + '" class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="installedAt" value="' + esc(k.m.installedAt ? isoOf(k.m.installedAt) : '') + '">' +
           (expIdx(k.m) !== null ? '<span class="s">Provision erwartet ' + esc(idxLabel(expIdx(k.m))) + '</span>' : '') : '') +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="billed"' + (k.m.billed ? ' checked' : '') + '> Abgerechnet' + (k.m.billedAt ? ' <span class="muted">' + fmtDate(k.m.billedAt) + '</span>' : '') + '</label>' +
-          (k.m.billed && stmtOf(k.m) ? '<span class="s">laut Provisionsabrechnung ' + esc(stmtOf(k.m).no || stmtOf(k.m).file) + '</span>' : '') + '</div>' +
+          (k.m.billed && stmtOf(k.m) ? '<span class="s">laut Provisionsabrechnung ' + esc(stmtOf(k.m).no || stmtOf(k.m).file) + '</span>' : '') +
+          (k.m.closed ? closedNote(c, k.m) : hasProv(k) && (!k.m.billed || stmtOf(k.m)) ? '<span class="s">' + closeForm(c.key, k.m.billed ? 'Rest als erledigt markieren …' : 'ohne Zahlung erledigen …') + '</span>' : '') + '</div>' +
       '</div></div>';
     if (p && p.ok) {
       var sfs = sfSummary(p, c.signed);
@@ -4718,6 +4751,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         if (k.mode === 'none' || !(k.prov > 0)) return;
         // contracts settled outside the statements (Altbestand, ticked by hand, typed-in payment) are left out
         if (k.m.billed && !stmtOf(k.m)) return;
+        if (k.m.closed) return;
         items.push({ c: c, k: k, exp: k.payout !== null ? k.payout : k.prov, est: k.payout === null });
       });
       if (!items.length) return;
@@ -4751,7 +4785,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<td class="num">' + eur(r.ist) + '<br><span class="muted small">' + pct + ' %</span></td>' +
       '<td class="num"><strong>' + eur(r.diff) + '</strong></td>' +
       '<td>' + esc(monthLabel(r.last)) + (r.since !== null ? '<br><span class="' + (r.state === 'alert' ? 'pill warn' : 'muted small') + '">' + (r.since === 0 ? 'diesen Monat' : 'seit ' + r.since + (r.since === 1 ? ' Monat' : ' Monaten') + ' nichts') + '</span>' : '') + '</td>' +
-      '<td class="small-txt">' + mlist + '</td><td class="wrap small-txt">' + cl + '</td></tr>';
+      '<td class="small-txt">' + mlist + '</td><td class="wrap small-txt">' + cl + '<br>' + closeForm('cust:' + r.g.no, 'Rest als erledigt markieren …') + '</td></tr>';
   }
   function viewPartial() {
     var cfg = partialSettings(), all = partialCustomers();
@@ -4773,7 +4807,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else h += '<div class="panel pad-in"><p>Keine auffälligen Teilzahlungen. Alle Kunden mit Teilzahlung haben in den letzten ' + cfg.months + (cfg.months === 1 ? ' Monat' : ' Monaten') + ' noch etwas bekommen.</p></div>';
     if (watch.length) h += '<h2 class="h2">Beobachten</h2><p class="sub">Teilzahlung mit großer Differenz, aber die letzte Zahlung ist noch keine ' + cfg.months + (cfg.months === 1 ? ' Monat' : ' Monate') + ' her. Kommt nichts nach, rutschen sie nach oben.</p>' +
       head + watch.map(partialRow).join('') + '</tbody></table></div></div>';
-    h += '<p class="sub">Hinweis: Steht ein Vertrag noch auf „nicht installiert“, ist die Provision vielleicht einfach noch nicht fällig. Ist ein Vertrag erledigt, z. B. weil der Rest anders verrechnet wurde, hake ihn beim Kunden als abgerechnet ab, dann zählt er hier nicht mehr.</p>';
+    h += '<p class="sub">Hinweis: Steht ein Vertrag noch auf „nicht installiert“, ist die Provision vielleicht einfach noch nicht fällig. Kommt der Rest nicht mehr, z. B. weil storniert oder anders verrechnet, markiere ihn mit „Rest als erledigt markieren“ und einer Begründung. Dann zählt der Kunde hier nicht mehr. Rückgängig geht das im Vertrag über „wieder öffnen“.</p>';
     return h;
   }
 
@@ -4806,7 +4840,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(shortLabel(x.c)) + '</button></td>' +
           provCells(x.c, x.k, true) +
           '<td>' + check(x.c, x.k.m, 'installed', 'Installiert') + '</td><td>' + (e !== null ? esc(idxLabel(e)) : '<span class="muted">–</span>') + '</td>' +
-          '<td>' + check(x.c, x.k.m, 'billed', 'Abgerechnet') + '</td></tr>';
+          '<td>' + check(x.c, x.k.m, 'billed', 'Abgerechnet') + '<br>' + closeForm(x.c.key, 'erledigen …') + '</td></tr>';
       });
       h += '</tbody><tfoot><tr><td colspan="3">Summe</td><td class="num">' + eur(sum(function (x) { return x.k.prov; })) + '</td><td></td><td class="num">' + eur(sum(function (x) { return x.k.payout; })) + '</td><td colspan="3"></td></tr></tfoot></table></div></div>';
     }
@@ -4973,6 +5007,27 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       saveData(); renderBiz(); renderCustomers();
       toast(cnt ? cnt + (cnt === 1 ? ' Position' : ' Positionen') + ' (' + eur(round2(tot)) + ') als „' + lab2 + '“ ausgebucht.' : 'Bis zu diesem Datum gibt es keine Zahlungen ohne Zuordnung.', { ms: 6000 });
       return;
+    }
+    if (act === 'closeedit') { B.closeEdit = b.dataset.id; renderBiz(); var cr = $('#closeReason'); if (cr) { cr.focus(); cr.select(); } return; }
+    if (act === 'closecancel') { B.closeEdit = null; renderBiz(); return; }
+    if (act === 'closesave') {
+      var reason = (($('#closeReason') || {}).value || '').trim();
+      if (!reason) { toast('Bitte eine Begründung eintragen.'); var cr2 = $('#closeReason'); if (cr2) cr2.focus(); return; }
+      var id = b.dataset.id, targets;
+      if (/^cust:/.test(id)) {
+        var r = partialCustomers().find(function (x) { return 'cust:' + x.g.no === id; });
+        targets = r ? r.items.map(function (x) { return x.c; }) : [];
+      } else targets = B.contracts.filter(function (x) { return x.key === id; });
+      if (!targets.length) return;
+      closeContracts(targets, reason); B.closeLast = reason; B.closeEdit = null;
+      saveData(); renderBiz(); renderCustomers();
+      toast((targets.length === 1 ? shortLabel(targets[0]) : targets.length + ' Verträge') + ' als erledigt markiert: ' + reason + '.', { ms: 5000 });
+      return;
+    }
+    if (act === 'reopen') {
+      var rc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (!rc) return;
+      reopenContract(rc); saveData(); renderBiz(); renderCustomers();
+      toast(shortLabel(rc) + ' ist wieder offen.'); return;
     }
     if (act === 'nav') { var nv = b.dataset.v; if (nv === 'modules') modState(); openBiz({ kind: nv }); return; }
     if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
@@ -5172,7 +5227,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       m.existing = t.checked;
     } else if (f === 'installed' || f === 'billed') {
       m[f] = t.checked; m[f + 'At'] = t.checked ? Date.now() : null;
-      if (f === 'billed' && !t.checked) delete m.legacy;
+      if (f === 'billed' && !t.checked) { delete m.legacy; delete m.closed; delete m.closedBilled; }
     } else if (f === 'factor' || f === 'provOverride') {
       var v = parseNum(t.value);
       if (v !== null && (isNaN(v) || v < 0 || (f === 'factor' && v > 5))) {
@@ -5193,6 +5248,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (e.target.id === 'linkSearch') { B.linkQ = e.target.value; renderLinkList(); }
   });
   bizEl.addEventListener('keydown', function (e) {
+    if (e.target.id === 'closeReason' && e.key === 'Enter') { e.preventDefault(); var cs2 = bizEl.querySelector('[data-act="closesave"]'); if (cs2) cs2.click(); return; }
+    if (e.target.id === 'closeReason' && e.key === 'Escape') { B.closeEdit = null; renderBiz(); return; }
     if (e.target.id === 'otherLabel' && e.key === 'Enter') { e.preventDefault(); var os = bizEl.querySelector('[data-act="othersave"]'); if (os) os.click(); return; }
     if (e.target.id === 'otherLabel' && e.key === 'Escape') { B.otherEdit = null; renderBiz(); return; }
     if ((e.target.id === 'payAmount' || e.target.id === 'payNote') && e.key === 'Enter') { e.preventDefault(); var ps = bizEl.querySelector('[data-act="paysearch"]'); if (ps) ps.click(); }
@@ -5209,12 +5266,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
   });
   function exportCsv() {
-    var rows = [['Unterschrieben', 'Kunde', 'Kundennr', 'Angebot', 'Provision', 'Faktor', 'Auszahlung', 'Installiert', 'Abgerechnet', 'Bestandskunde', 'Notiz', 'Datei']];
+    var rows = [['Unterschrieben', 'Kunde', 'Kundennr', 'Angebot', 'Provision', 'Faktor', 'Auszahlung', 'Installiert', 'Abgerechnet', 'Erledigt ohne Zahlung', 'Bestandskunde', 'Notiz', 'Datei']];
     var num = function (n) { return n === null || n === undefined ? '' : n.toFixed(2).replace('.', ','); };
     B.contracts.slice().sort(function (a, b) { return a.signed - b.signed; }).forEach(function (c) {
       var k = calc(c);
       rows.push([fmtDate(c.signed), c.custLabel || c.custName, c.custNo, c.offerNo, num(k.prov), k.m.factor === null || k.m.factor === undefined ? '' : deNum(k.m.factor),
-                 num(k.payout), k.m.installed ? 'ja' : 'nein', k.m.billed ? 'ja' : 'nein', k.existing ? 'ja' : 'nein', k.m.note || '', c.file.name]);
+                 num(k.payout), k.m.installed ? 'ja' : 'nein', k.m.billed ? 'ja' : 'nein', k.m.closed ? k.m.closed.reason : '', k.existing ? 'ja' : 'nein', k.m.note || '', c.file.name]);
     });
     var csv = '﻿' + rows.map(function (r) { return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
     var d = new Date(), name = 'Provisionen_' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.csv';

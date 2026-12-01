@@ -163,9 +163,12 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 
 **Offene Provisionen:** Reiter **Offen** in der Provisionsleiste. Zeigt alle Verträge ohne Zahlung, die ab dem Datum im Feld **Alle offenen ab** unterschrieben wurden, mit Provision, Faktor, erwarteter Auszahlung und Monat. Das Datum merkt sich die App.
 
+**Ohne Zahlung erledigen:** Kommt für einen Vertrag keine oder nicht die volle Provision mehr (storniert, vor der Installation gekündigt, anders verrechnet …), unter **Offen** bei „erledigen …“, im Vertrag unter *Status* oder unter **Teilzahlungen** bei „Rest als erledigt markieren …“ eine **Begründung** eintragen und auf **Erledigt** klicken. Die Begründung ist Pflicht, frühere Begründungen werden vorgeschlagen. Der Vertrag gilt dann als abgerechnet, steht in der Übersicht mit „erledigt: Begründung“, zählt nicht mehr bei *Offen*, *Teilzahlungen* und *Erwartet* in der Jahresübersicht, und die CSV hat dafür eine eigene Spalte. **wieder öffnen** im Vertrag macht es rückgängig.
+
 **Teilzahlungen:** Reiter in der Provisionsleiste (erscheint, sobald Provisionsabrechnungen eingelesen sind; die Zahl daneben sind die auffälligen Kunden). Zeigt Kunden, für die schon Provision überwiesen wurde, aber deutlich weniger als erwartet, und seitdem nichts mehr kam, z. B. 400 € im Mai bei erwarteten 1.847 € und seit Monaten nichts.
 - **Erwartet** ist die Auszahlung (Provision × Faktor, ohne Faktor mit 1,0 geschätzt) aller Verträge des Kunden, die noch offen sind oder über eine Provisionsabrechnung abgerechnet wurden. Altbestand und von Hand abgehakte Verträge zählen nicht mit.
 - **Erhalten** sind alle Zeilen der Provisionsabrechnungen mit seiner Kundennummer, **Letzte Zahlung** der Abrechnungsmonat der jüngsten Zeile.
+- Mit **Rest als erledigt markieren …** und einer Begründung verschwindet ein Kunde aus der Liste, wenn der Rest nicht mehr kommt.
 - **Auffällig** ist ein Kunde, wenn die Differenz mindestens 100 € beträgt und seit mindestens 2 Monaten nichts kam. Beide Werte lassen sich oben ändern. Kunden mit großer Differenz, aber frischer Zahlung stehen darunter unter **Beobachten**.
 - Auf der Kundenseite steht der Hinweis „Teilzahlung: erhalten … von erwartet …“ direkt über den Abrechnungen.
 
