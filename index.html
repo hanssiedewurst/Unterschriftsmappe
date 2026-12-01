@@ -658,7 +658,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 39</span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 40</span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -2983,6 +2983,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (t.length < 2 || t.length > 90 || t.split(/\s+/).length > 10) return false;
     if (OWN_COMPANY.test(t) || isStreet(t) || isPlz(t)) return false;
     if (/gmbh\s*[|·•]|kunden\s*-?\s*nr|kd\.?-?\s*nr|angebot|datum\s*:?\s*\d|telefon|e-?mail|@/i.test(t)) return false;
+    // sentence fragments like "dem Kunden gemäß des Abovertrags" are no names
+    if (/^(dem|den|des|einem|einen|eines|im|zum|zur|für|gemäß|laut|vertreten|nachfolgend|bei|mit|von|vom|an|auf|als|nach|und|oder)\b/i.test(t)) return false;
+    if (/\bgemäß\b|vertrag|im folgenden|nachfolgend|\bkurz\b|\bkunden?\b|auftraggeber|auftragnehmer|vertreten/i.test(t)) return false;
     return true;
   }
   function nameLike(s) {
@@ -3116,7 +3119,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* ---------- customers, contracts and commission (PC folder mode) ---------- */
   var DATA_FILE = '_Unterschriftenmappe-Daten.json';
-  var PARSER_VERSION = 11;
+  var PARSER_VERSION = 12;
   var DEFAULT_RULES = [
     { sec: 'monthly', match: 'Sonderaktion', type: 'none', value: 0 },
     { sec: 'monthly', match: 'App aktive Mitarbeiter', type: 'none', value: 0 },
