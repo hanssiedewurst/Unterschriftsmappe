@@ -14,6 +14,7 @@ Die PDFs werden nur im Browser des iPads verarbeitet. Sie werden nie hochgeladen
 | `manifest.webmanifest` | Name und Icon für den Home-Bildschirm |
 | `icons/` | App-Icons |
 | `lib/` | PDF-Bibliotheken (pdf.js von Mozilla, pdf-lib) mit ihren Lizenzen |
+| `lib/ocr/` | Texterkennung für Scans (tesseract.js mit deutschen Sprachdaten, Apache-2.0), wird nur am PC bei Bedarf geladen |
 | `README.md` | diese Anleitung |
 
 ---
@@ -255,7 +256,7 @@ Web-Apps können sich auf dem iPad leider nicht selbst ins Teilen-Menü eintrage
 
 - **Verträge, Feldinhalte, Unterschriften und Provisionsdaten** werden nur auf dem Gerät verarbeitet. Es gibt keinen Server der App, der Dokumente empfängt. Im OneDrive landen sie nur dort, wo du selbst speicherst.
 - **GitHub** liefert nur die App-Dateien aus.
-- **Keine externen Anbieter:** Die PDF-Bibliotheken liegen in diesem Repository (`lib/`), Schriften kommen vom Gerät selbst. Es werden keine Dateien von Google, Cloudflare oder anderen Diensten nachgeladen.
+- **Keine externen Anbieter:** Die PDF-Bibliotheken und die Texterkennung liegen in diesem Repository (`lib/`), Schriften kommen vom Gerät selbst. Die Texterkennung liest Scans im Browser, das Ergebnis (nur Angebots- und Kundennummer und der Anfang des Textes) landet in der Datendatei. Es werden keine Dateien von Google, Cloudflare oder anderen Diensten nachgeladen.
 
 ---
 
