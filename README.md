@@ -178,11 +178,11 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 
 | Bereich | Position enthält | Aufträge bis 31.12.2026 | Aufträge ab 01.01.2027 | Bestandskunde |
 |---|---|---|---|---|
+| Monatlich | Sonderaktion (z. B. HalloPetra Sonderaktion) | keine | keine | – |
 | Monatlich | App aktive Mitarbeiter | keine | keine | – |
 | Monatlich | PersonalManager aktive Mitarbeiter | keine | keine | – |
 | Monatlich | App Grundgebühr | 295 € einmalig | 395 € einmalig | zählt |
 | Monatlich | PersonalManager Grundgebühr | 295 € einmalig | 395 € einmalig | zählt |
-| Monatlich | Sonderaktion (z. B. HalloPetra Sonderaktion) | keine | keine | – |
 | Monatlich | KI-Bundle | 4 × KI-Anteil | 4 × KI-Anteil | zählt |
 | Monatlich | alle übrigen (inkl. Cloud) | 4 × Monatsbeitrag | 6 × Monatsbeitrag | – |
 | Einmalig, Dienstleistung | alle | keine | keine | – |
