@@ -713,7 +713,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 47</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 48</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3715,24 +3715,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return out;
   }
   function needsCheck(c) {
-    var p = c.parsed;
-    if (!p.ok) return true;
-    var ki = kiInfo(c);
-    if (ki && ki.assumed) return true;
     var mm = B.data.contracts[c.key];
-    if (mm && mm.existing && calc(c).noAddon) return true;
-    if (c.linkMissing) return true;
-    if (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo) return true;
-    if (!c.custNo) return true;
-    if (!c.custName && !(mm && mm.custName)) return true;
     if (c.signedSrc === 'file' && dateIssue(c)) return true;
     if (mm && mm.factorFrom) return true;
-    return badChecks(c).length > 0;
+    return checkReasons(c).length > 0 && !checkConfirmed(c);
   }
+  // "Passt so": the user looked at it; stays confirmed until the reasons change (e.g. after re-reading the PDF)
+  function checkKey(c) { var z = zeroInfo(c, calc(c)); return (z && z.kind === 'check' ? 'zc:' + z.why + '|' : '') + checkReasons(c).join('|'); }
+  function checkConfirmed(c) { var mm = B.data.contracts[c.key]; return !!(mm && mm.checkOk && mm.checkOk === checkKey(c)); }
+  function zeroConfirmed(c, z) { return !!z && checkConfirmed(c); }
   // the same checks as needsCheck, in words (shown under "Zu erledigen")
   function checkReasons(c) {
     var p = c.parsed || {}, out = [], mm = B.data.contracts[c.key];
-    if (!p.ok) out.push('PDF konnte nicht gelesen werden');
+    if (p.error) out.push('PDF konnte nicht gelesen werden (' + p.error + ')');
+    else if (!p.ok) out.push(p.noText ? 'Scan ohne Text – Positionen nicht lesbar' : 'keine monatlichen Positionen im PDF erkannt – z. B. nur Einmalig/Dienstleistung oder ungewohnter Aufbau');
     var ki = kiInfo(c);
     if (ki && ki.assumed) out.push('KI-Stufe im Paket nicht erkennbar, kleinste angenommen – im Vertrag wählen');
     if (mm && mm.existing && calc(c).noAddon) out.push('als Bestandskunde markiert, aber kein Zusatzprodukt im Angebot gefunden');
@@ -4320,7 +4316,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (m.factorFrom) add('ff:' + c.key, 2, 'Faktor bestätigen: ' + lab, 'Faktor ' + deNum(m.factor) + ' wurde aus der Abrechnung errechnet.', '<button type="button" class="btn small primary" data-act="factorok" data-key="' + esc(c.key) + '">Bestätigen</button> ' + open);
       if (m.closed && stmtOf(m)) add('cp:' + c.key, 2, 'Zahlung trotz „erledigt“: ' + lab, 'Abrechnung ' + (stmtOf(m).no || ''), '<button type="button" class="btn small" data-act="closedclear" data-key="' + esc(c.key) + '">Erledigt-Vermerk entfernen</button>');
       var z = zeroInfo(c, k);
-      if (z && z.kind === 'check') add('zc:' + c.key, 3, 'Provision nicht erkannt: ' + lab, z.why, open);
+      if (z && z.kind === 'check' && !zeroConfirmed(c, z)) add('zc:' + c.key, 3, 'Provision nicht erkannt: ' + lab, z.why, '<button type="button" class="btn small" data-act="checkok" data-key="' + esc(c.key) + '" data-v="zc">Passt so</button> ' + open);
       if (dateIssue(c)) add('di:' + c.key, 3, 'Unterschriftsdatum prüfen: ' + lab, 'Eine Abrechnung für diesen Vertrag ist älter als das Datum.', open);
       if (!hasProv(k)) return;
       if (!m.billed) {
@@ -4333,7 +4329,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           if (e !== null && e <= r + 1) add('nf:' + c.key, 3, 'Faktor fehlt: ' + lab, 'Provision ' + eur(k.prov) + ', erwartet ' + idxLabel(e), factorInput(c, m));
         }
       }
-      if (needsCheck(c) && !m.factorFrom && !dateIssue(c) && !(z && z.kind === 'check')) add('nc:' + c.key, 4, 'Prüfen: ' + lab, checkReasons(c).join(' · ') || 'Erkannte Angaben passen nicht ganz.', open);
+      if (needsCheck(c) && !m.factorFrom && !dateIssue(c) && !(z && z.kind === 'check')) add('nc:' + c.key, 4, 'Prüfen: ' + lab, checkReasons(c).join(' · ') || 'Erkannte Angaben passen nicht ganz.', '<button type="button" class="btn small" data-act="checkok" data-key="' + esc(c.key) + '" data-v="nc">Passt so</button> ' + open);
     });
     partialCustomers().filter(function (x) { return x.state === 'alert' && x.g.contracts.some(afterCutoff); }).forEach(function (x) {
       add('pc:' + x.g.no, 2, 'Teilweise bezahlt: ' + (x.g.name || 'KD ' + x.g.no), 'Eingegangen ' + eur(x.ist) + ' von ' + eur(x.soll) + ', seit ' + x.since + (x.since === 1 ? ' Monat' : ' Monaten') + ' nichts',
@@ -4366,7 +4362,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var inY = B.contracts.filter(inRange).map(function (c) { return { c: c, k: calc(c) }; });
     var f = B.filter || 'all';
     var zk = function (x) { var z = zeroInfo(x.c, x.k); return z ? z.kind : ''; };
-    var isCheck = function (x) { return zk(x) === 'check' || needsCheck(x.c); };
+    var isCheck = function (x) { var z = zeroInfo(x.c, x.k); return (z && z.kind === 'check' && !zeroConfirmed(x.c, z)) || needsCheck(x.c); };
     var noFac = function (x) { return hasProv(x.k) && (x.k.payout === null || x.k.m.factorFrom); };
     var list = inY.filter(function (x) {
       if (f === 'open') return !x.k.m.billed && zk(x) !== 'none';
@@ -5060,6 +5056,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           : 'Alle Positionen gelesen, die Summen stimmen mit dem Angebot überein.') + '</p>';
       }
       h += '</div>';
+    }
+    var crs = checkReasons(c), cz0 = zeroInfo(c, k), zcs = cz0 && cz0.kind === 'check' ? cz0.why : '';
+    if (crs.length || zcs) {
+      var conf = zcs ? zeroConfirmed(c, cz0) : checkConfirmed(c);
+      h += '<div class="panel pad-in' + (conf ? '' : ' warnbox') + '"><p><strong>' + (conf ? 'Geprüft, passt' : 'Bitte prüfen') + '</strong>' + (conf && k.m.checkOkAt ? ' <span class="muted small">(vermerkt am ' + fmtDate(k.m.checkOkAt) + ')</span>' : '') + '</p><ul class="small" style="margin:6px 0 8px 18px">' +
+        (zcs ? '<li>' + esc(zcs) + '</li>' : '') + crs.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' +
+        (conf ? '<button type="button" class="btn small quiet" data-act="checkreopen" data-key="' + esc(c.key) + '">Wieder als „prüfen“ markieren</button>'
+          : '<button type="button" class="btn small primary" data-act="checkok" data-key="' + esc(c.key) + '" data-v="' + (zcs ? 'zc' : 'nc') + '">Passt so</button> <span class="muted small">Der Hinweis verschwindet, bis sich am Vertrag etwas ändert.</span>') + '</div>';
     }
     h += '<div class="panel pad-in"><div class="two">' +
       '<label class="fld"><span>Notiz</span><textarea rows="3" data-key="' + esc(c.key) + '" data-f="note" placeholder="z. B. Installationstermin, Ansprechpartner">' + esc(k.m.note || '') + '</textarea></label>' +
@@ -5961,6 +5965,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         toast(shortLabel(ac) + ' ist bezahlt' + (factor !== null ? ' (Faktor ' + deNum(factor) + ' eingetragen)' : '') + '.', { ms: 5000 });
       }
       B.assignEdit = null; saveData(); renderBiz(); renderCustomers(); return;
+    }
+    if (act === 'checkok' || act === 'checkreopen') {
+      var cc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (!cc) return;
+      var cm = meta(cc);
+      if (act === 'checkreopen') { delete cm.checkOk; delete cm.checkOkAt; saveData(); renderBiz(); renderCustomers(); return; }
+      cm.checkOk = checkKey(cc); cm.checkOkAt = Date.now();
+      saveData(); renderBiz(); renderCustomers();
+      toast('Als passend vermerkt.', { actionLabel: 'Rückgängig', action: function () { delete cm.checkOk; delete cm.checkOkAt; saveData(); renderBiz(); renderCustomers(); } });
+      return;
     }
     if (act === 'factorok') { var fc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (fc) { delete meta(fc).factorFrom; saveData(); renderBiz(); toast('Faktor bestätigt.'); } return; }
     if (act === 'closedclear') { var cc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (cc) { var cm = meta(cc); delete cm.closed; delete cm.closedBilled; saveData(); renderBiz(); renderCustomers(); toast('Erledigt-Vermerk entfernt.'); } return; }
