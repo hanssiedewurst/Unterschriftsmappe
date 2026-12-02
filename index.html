@@ -2764,7 +2764,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         .catch(function (e) { if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt (' + e.message + ').'); });
     } else {
       downloadBlob(ready.blob, ready.name);
-      location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(ready.sf.text);
+      B.mailAt = Date.now(); location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(ready.sf.text);
       toast('PDF heruntergeladen: ' + ready.name + '. Bitte in der Mail anhängen.', { ms: 8000 });
     }
   });
@@ -2780,7 +2780,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     } else {
       downloadBlob(ready.blob, ready.name);
       var bcc = sfMail();
-      location.href = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(txt.subject) + (bcc ? '&bcc=' + encodeURIComponent(bcc) : '') + '&body=' + encodeURIComponent(txt.body + (ready.sf ? '\n\nIhre Vertragsdaten:\n' + ready.sf.text : ''));
+      B.mailAt = Date.now(); location.href = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(txt.subject) + (bcc ? '&bcc=' + encodeURIComponent(bcc) : '') + '&body=' + encodeURIComponent(txt.body + (ready.sf ? '\n\nIhre Vertragsdaten:\n' + ready.sf.text : ''));
       toast('PDF heruntergeladen: ' + ready.name + '. Bitte in der Mail anhängen.', { ms: 8000 });
     }
   });
@@ -3495,7 +3495,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   // closing right after a change: write immediately and let the browser ask before leaving
   window.addEventListener('beforeunload', function (e) {
     if (!(B.dirty || B.writing) || !B.dataOk) return;
-    flushSave(); e.preventDefault(); e.returnValue = '';
+    flushSave();
+    if (Date.now() - (B.mailAt || 0) < 3000) return;   // opening a mailto: link is not leaving the app
+    e.preventDefault(); e.returnValue = '';
   });
 
   /* backups: one copy per day (30 days, then one per month) plus one before risky bulk actions */
@@ -4038,7 +4040,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!fromPop) {
       try {
         if (S.view === 'biz' && history.state && history.state.biz) { if (viewId(history.state.biz) !== viewId(view)) history.pushState({ biz: view }, ''); }
-        else history.replaceState({ biz: view }, '');
+        else { history.replaceState({ home: 1 }, ''); history.pushState({ biz: view }, ''); }
       } catch (e) {}
     }
     B.view = view;
@@ -4053,7 +4055,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     renderCustomers();
     if (!fromPop) window.scrollTo(0, 0);
   }
-  window.addEventListener('popstate', function (e) { if (e.state && e.state.biz && S.view === 'biz') openBiz(e.state.biz, true); });
+  window.addEventListener('popstate', function (e) {
+    if (e.state && e.state.biz && S.view === 'biz') openBiz(e.state.biz, true);
+    else if (e.state && e.state.home && S.view === 'biz') setView('pages');
+  });
   function crumbs(parts) {
     return '<nav class="crumbs" aria-label="Pfad">' + parts.map(function (p) {
       return p.go ? '<button type="button" class="linkish" data-go="' + esc(p.go) + '">' + esc(p.label) + '</button>' : '<span>' + esc(p.label) + '</span>';
@@ -4316,7 +4321,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       }
       if (needsCheck(c) && !m.factorFrom && !dateIssue(c) && !(z && z.kind === 'check')) add('nc:' + c.key, 4, 'Prüfen: ' + lab, 'Erkannte Positionen oder Kundennummer passen nicht ganz.', open);
     });
-    partialCustomers().filter(function (x) { return x.state === 'alert'; }).forEach(function (x) {
+    partialCustomers().filter(function (x) { return x.state === 'alert' && x.g.contracts.some(afterCutoff); }).forEach(function (x) {
       add('pc:' + x.g.no, 2, 'Teilweise bezahlt: ' + (x.g.name || 'KD ' + x.g.no), 'Eingegangen ' + eur(x.ist) + ' von ' + eur(x.soll) + ', seit ' + x.since + (x.since === 1 ? ' Monat' : ' Monaten') + ' nichts',
         '<button type="button" class="btn small" data-go="customer:' + esc(x.g.key) + '">Kunde</button> ' + closeForm('cust:' + x.g.no, 'Rest erledigen …'), x.diff);
     });
@@ -4453,7 +4458,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var unmatched = [];
     statements().forEach(function (pp) { pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other) unmatched.push({ l: l, pp: pp }); }); });
     unmatched.sort(function (a, b) { return lineDay(b.l, b.pp).localeCompare(lineDay(a.l, a.pp)); });
-    var parts = partialCustomers();
+    var parts = partialCustomers().filter(function (x) { return x.g.contracts.some(afterCutoff); });
     var h = provNav('open');
     h += '<div class="biz-top"><div><h1>Offen</h1><p class="sub">Alle unbezahlten Verträge' + (cutoffIso() ? ' ab dem Stichtag ' + isoToDmy(cutoffIso()) : '') + '. Überfällig heißt: Die Provision hätte laut Ablauf (Installation + ' + payLag() + ' Monate) spätestens in der letzten eingelesenen Abrechnung (' + esc(idxLabel(r)) + ') kommen müssen. Geschätzte Beträge mit deinem Ø-Faktor ' + deNum(avgFactor()) + '.</p></div>' +
       (F.provDir ? '' : '<div class="biz-actions"><button type="button" class="btn primary" data-act="pickprov">Abrechnungsordner wählen</button></div>') + '</div>';
@@ -4637,7 +4642,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     all.forEach(function (x) {
       var k = x.k;
       if (yearOf(x.c.signed) === Y) { var r = rows[new Date(x.c.signed).getMonth()]; r.n++; r.prov += k.prov; try { var mr = mrrOf(x.c.parsed).mrr; if (mr) r.mrr += mr; } catch (e) {} }
-      if (!hasProv(k) || k.m.closed && !k.m.paymentId || (k.m.legacy && k.m.billed)) return;
+      if (!hasProv(k) || k.m.closed && !k.m.paymentId || (k.m.legacy && k.m.billed) || (!k.m.billed && !afterCutoff(x.c))) return;
       var e = expIdx(k.m);
       if (e !== null && Math.floor(e / 12) === Y) {
         var r2 = rows[e % 12]; r2.en++;
@@ -4708,7 +4713,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function viewMonth() {
     var ym = B.view.ym, mi = monthIdx(ym);
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
-    var expected = all.filter(function (x) { return hasProv(x.k) && expIdx(x.k.m) === mi && !(x.k.m.legacy && x.k.m.billed); });
+    var expected = all.filter(function (x) { return hasProv(x.k) && expIdx(x.k.m) === mi && !(x.k.m.legacy && x.k.m.billed) && !(x.k.m.closed && !x.k.m.paymentId) && (x.k.m.billed || afterCutoff(x.c)); });
     var paysM = (B.data.payments || []).filter(function (pp) { return payMonth(pp) === ym; });
     var paidKeys = {};
     paysM.forEach(function (pp) { (pp.contracts || []).forEach(function (k) { paidKeys[k] = pp; }); });
@@ -4718,7 +4723,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     paysM.forEach(function (pp) { if (pp.stmt) pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other) unmatched.push({ l: l, pp: pp }); }); });
     var closed = (settingsOf().closedMonths || {})[ym];
     var h = provNav('year') + crumbs([{ label: 'Jahr', go: 'year' }, { label: 'Monatsabschluss ' + monthLabel(ym) }]);
-    h += '<div class="biz-top"><div><h1>Monatsabschluss ' + esc(monthLabel(ym)) + '</h1><p class="sub">Was laut Ablauf in diesem Monat kommen sollte, was kam und was fehlt.' + (closed ? ' Abgeschlossen am ' + isoToDmy(closed) + '.' : '') + '</p></div>' +
+    h += '<div class="biz-top"><div><h1>Monatsabschluss ' + esc(monthLabel(ym)) + '</h1><p class="sub">Was laut Ablauf in diesem Monat kommen sollte, was kam und was fehlt.' + (closed ? ' Abgeschlossen am ' + esc(isoToDmy(closed)) + '.' : '') + '</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn' + (closed ? '' : ' primary') + '" data-act="monthclose" data-v="' + esc(ym) + '">' + (closed ? 'Abschluss aufheben' : 'Monat abschließen') + '</button><button type="button" class="btn" data-act="print">Drucken</button></div></div>';
     var sumP = function (arr) { return round2(arr.reduce(function (a, x) { return a + estPayout(x.k); }, 0)); };
     h += '<div class="tiles">' + tile('Erwartet', eur(sumP(expected)), expected.length + (expected.length === 1 ? ' Vertrag' : ' Verträge')) +
@@ -4898,7 +4903,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     downloadCsv(rows, 'Module_' + st.y + (st.m >= 0 ? '-' + String(st.m + 1).padStart(2, '0') : '') + '_' + st.sec + '.csv');
   }
   // a cell starting with = + - @ would run as a formula in Excel
-  function csvSafe(v) { v = String(v === null || v === undefined ? '' : v); return /^[=+\-@\t\r]/.test(v) && !/^-?\d/.test(v) ? "'" + v : v; }
+  function csvSafe(v) { v = String(v === null || v === undefined ? '' : v); return /^[=+\-@\t\r]/.test(v) && !/^-?[\d.,]+$/.test(v) ? "'" + v : v; }
   function downloadCsv(rows, name) {
     var csv = '﻿' + rows.map(function (r) { return r.map(function (v) { return '"' + csvSafe(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
     var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -6000,7 +6005,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (act === 'reclaimcopy') {
       var rr = reclaimRows(B.reclaim || []), txt = reclaimText(rr);
       copyText(txt, 'Text kopiert – in der Mail einfügen.');
-      location.href = 'mailto:?subject=' + encodeURIComponent('Provision – fehlende Zahlungen, Stand ' + fmtDate(Date.now()));
+      B.mailAt = Date.now(); location.href = 'mailto:?subject=' + encodeURIComponent('Provision – fehlende Zahlungen, Stand ' + fmtDate(Date.now()));
       return;
     }
     if (act === 'reclaimcsv') {
