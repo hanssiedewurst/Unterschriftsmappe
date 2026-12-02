@@ -410,6 +410,8 @@ body.shelf-on .shelf {
 .goalcard .bar i.plan { background: #9fb0e6; }
 .goalcard .s { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .tgttbl .txt { width: 120px; }
+.sugbox { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.sugrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .tbl tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
 .mqform { display: grid; grid-template-columns: 150px minmax(140px, 1.6fr) 120px 100px 110px minmax(100px, 1fr) auto; gap: 8px; align-items: end; }
 .mqform .txt { width: 100%; min-width: 0; }
@@ -739,7 +741,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 55</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 56</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3843,6 +3845,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function makeContract(f, parsed) {
     var m = /_unterschrieben_(\d{4})-(\d{2})-(\d{2})/.exec(f.name);
+    if (!m) {   // scans: any date in the file name (2026-11-25, 20261125 or 25.11.2026) beats the file date
+      var g = /(?:^|[^\d])(20\d{2})-?(\d{2})-?(\d{2})(?!\d)/.exec(f.name) || null, d2 = !g && /(?:^|[^\d])(\d{2})\.(\d{2})\.(20\d{2})(?!\d)/.exec(f.name);
+      if (g) m = g; else if (d2) m = [d2[0], d2[3], d2[2], d2[1]];
+      if (m && (+m[2] < 1 || +m[2] > 12)) m = null;
+    }
     if (m && new Date(+m[1], +m[2] - 1, +m[3]).getMonth() !== +m[2] - 1) m = null;   // e.g. 2026-02-30
     var signed = m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : f.mtime;
     var cust = parsed.customer || {};
@@ -3904,6 +3911,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (B.rescan) { B.rescan = false; scanContracts(); return; }
     renderCustomers(); if (S.view === 'biz') renderBiz();
     checkStatements();
+    setTimeout(ocrRun, 1200);
   }
   /* contracts saved under their file name (offer number not recognised back then) keep factor,
      status, notes and payment links once their offer number is recognised */
@@ -3947,6 +3955,137 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         c.linked = e.name; c.scanParsed = c.scanParsed || null;
       } catch (err) { console.warn(err); c.linkMissing = df.name; }
     }
+  }
+  /* ---------- scans: local text recognition (OCR) and suggestions for the original offer ----------
+     Runs only on the PC with the folders set up, only for PDFs without text; nothing leaves the computer
+     (lib/ocr is served from the app's own address). The result is kept in the data file (m.ocr). */
+  var OCR_V = 1;
+  var OCR = { worker: null, loading: null, running: false, current: null, failed: '' };
+  function ocrOn() { return !B.data || settingsOf().ocr !== false; }
+  function loadScript(src) {
+    return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = function () { rej(new Error('Texterkennung konnte nicht geladen werden')); }; document.head.appendChild(sc); });
+  }
+  function ocrWorker() {
+    if (!OCR.loading) OCR.loading = (async function () {
+      if (!window.Tesseract) await loadScript('lib/ocr/tesseract.min.js');
+      OCR.worker = await window.Tesseract.createWorker('deu', 1, { workerPath: 'lib/ocr/worker.min.js', corePath: 'lib/ocr/', langPath: 'lib/ocr', gzip: true, workerBlobURL: false, cacheMethod: 'none', logger: function () {}, errorHandler: function (e) { console.warn(e); } });
+      try { await OCR.worker.setParameters({ user_defined_dpi: '300' }); } catch (e) {}
+      return OCR.worker;
+    })().catch(function (e) { OCR.loading = null; OCR.worker = null; throw e; });
+    return OCR.loading;
+  }
+  async function ocrStop() { var w = OCR.worker; OCR.worker = null; OCR.loading = null; if (w) { try { await w.terminate(); } catch (e) {} } }
+  async function ocrPdf(file) {
+    var w = await ocrWorker();
+    var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, text = '';
+    try {
+      for (var n = 1; n <= Math.min(2, pdf.numPages); n++) {
+        var page = await pdf.getPage(n), vp0 = page.getViewport({ scale: 1 });
+        var vp = page.getViewport({ scale: Math.min(4, 2000 / Math.max(vp0.width, 1)) });
+        var cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        var r = await w.recognize(cv, { rotateAuto: true });
+        text += ((r && r.data && r.data.text) || '') + '\n';
+        cv.width = cv.height = 0;
+        if (ocrExtract(text).nos.length) break;      // page 2 only if page 1 had no offer number (cover letter)
+      }
+    } finally { try { pdf.destroy(); } catch (e) {} }
+    return text;
+  }
+  function ocrExtract(text) {
+    var t = String(text || ''), nos = [], m, re = /(^|[^\d])(\d{5,8}) ?[_\-–—] ?(\d{2,6})(?!\d)/g;
+    while ((m = re.exec(t))) { var no = m[2] + '_' + m[3]; if (nos.indexOf(no) < 0) nos.push(no); }
+    var cm = /Kunden\s*[-‐]?\s*(?:Nr|No|Nummer)\.?\s*:?\s*(\d{5,8})/i.exec(t);
+    return { nos: nos.slice(0, 6), cust: cm ? cm[1] : '', head: t.replace(/\s+/g, ' ').trim().slice(0, 500) };
+  }
+  // offers in the Angebote folder: number, customer number and name (read once, cached like every PDF)
+  var OFFER_IDX = new Map();
+  function entryId(e) { return (e.path || '') + '/' + e.name + '|' + e.mtime; }
+  function noFromName(n) { var m = /(\d{5,8})[_\- ](\d{2,6})(?!\d)/.exec(n || ''); return m ? m[1] + '_' + m[2] : ''; }
+  async function indexOffers() {
+    for (var i = 0; i < F.entries.length; i++) {
+      var e = F.entries[i], id = entryId(e); if (OFFER_IDX.has(id)) continue;
+      var info = { no: noFromName(e.name), cust: '', name: '' };
+      try {
+        var f = await e.handle.getFile();
+        var p = await getParsed({ name: e.name, path: '@angebote/' + (e.path || ''), size: f.size, mtime: f.lastModified, file: f });
+        if (p.offerNo) info.no = p.offerNo;
+        info.cust = (p.customer && p.customer.no) || ''; info.name = (p.customer && p.customer.name) || '';
+      } catch (err) {}
+      if (!info.cust && /^\d{5,8}_/.test(info.no)) info.cust = info.no.split('_')[0];
+      OFFER_IDX.set(id, info);
+    }
+  }
+  var SUG_STOP = /^(angebot|angebote|aboangebot|unterschrieben|unterschrift|scan|scans|scanned|vertrag|vertr[aä]ge|kopie|gmbh|und|der|die|das|f[uü]r|neu|final|version|kunde|kunden|datum|seite|laufzeit|monate|paket|preis|gesamtpreis|einzelpreis|menge|softwaremiete|leistungsbestandteile|stra(ß|ss)e|hauptstra(ß|ss)e)$/;
+  function sugTokens(str) {
+    return String(str || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').split(' ').filter(function (w) { return w.length >= 4 && !SUG_STOP.test(w) && !/^\d+$/.test(w); });
+  }
+  // the most likely originals for a scan: offer number or customer number read from the scan, name, date
+  function linkSuggestions(c) {
+    var m = B.data.contracts[c.key] || {}, o = m.ocr || {}, nos = o.nos || [];
+    var scanTok = new Set(sugTokens(c.file.name).concat(sugTokens(o.head)));
+    var out = [];
+    F.entries.forEach(function (e, i) {
+      var info = OFFER_IDX.get(entryId(e)) || { no: noFromName(e.name), cust: '', name: '' };
+      var sc = 0, why = [];
+      if (info.no && nos.indexOf(info.no) >= 0) { sc += 100; why.push('Angebotsnummer ' + info.no + ' im Scan erkannt'); }
+      else if (info.cust && (o.cust === info.cust || nos.some(function (n) { return n.split('_')[0] === info.cust; }))) { sc += 50; why.push('Kundennummer ' + info.cust + ' im Scan erkannt'); }
+      var hit = Array.from(new Set(sugTokens(e.name + ' ' + info.name).filter(function (w) { return scanTok.has(w); })));
+      if (hit.length) { sc += Math.min(40, 20 * hit.length); why.push('Name passt (' + hit.slice(0, 2).join(', ') + ')'); }
+      var d = (c.signed - e.mtime) / 864e5;
+      if (d >= -14 && d <= 90) { sc += Math.round(15 * (1 - Math.abs(Math.min(d, 90)) / 90)); if (d <= 30) why.push('Datum passt'); }
+      if (e.signed) sc -= 15;
+      if (sc >= 25) out.push({ i: i, e: e, s: sc, why: why, no: info.no });
+    });
+    return out.sort(function (a, b) { return b.s - a.s; }).slice(0, 3);
+  }
+  function isOpenScan(c) { var m = B.data.contracts[c.key] || {}; return !!(c.parsed && c.parsed.noText && !m.dataFrom); }
+  function ocrRender() { if (S.view === 'biz' && B.view && (B.view.kind === 'contract' || B.view.kind === 'todo')) renderBiz(); }
+  async function ocrRun() {
+    if (OCR.running || F.state !== 'ready' || !B.data || !B.dataOk || !B.scanned) return;
+    var open = B.contracts.filter(isOpenScan);
+    if (!open.length) return;
+    OCR.running = true; OCR.failed = ''; var linked = 0;
+    try {
+      await indexOffers();
+      var todo = ocrOn() ? open.filter(function (c) { var m = B.data.contracts[c.key] || {}; return !(m.ocr && m.ocr.v === OCR_V); }) : [];
+      for (var i = 0; i < todo.length; i++) {
+        var c = todo[i], res; OCR.current = c.key; ocrRender();
+        try { res = ocrExtract(await ocrPdf(c.file.file)); }
+        catch (e) {
+          console.warn(e);
+          if (/geladen|fetch|network|import/i.test(String(e && e.message))) { OCR.failed = 'Texterkennung konnte nicht geladen werden – ohne Internet beim ersten Mal nicht möglich.'; break; }
+          res = { nos: [], cust: '', head: '', err: String((e && e.message) || e).slice(0, 160) };
+        }
+        res.v = OCR_V; res.at = Date.now();
+        var m = meta(c); m.ocr = res;
+        var sug = linkSuggestions(c);
+        if (!m.noAutoLink && sug.length && sug[0].s >= 100 && !(sug[1] && sug[1].s >= 100)) {
+          m.dataFrom = { name: sug[0].e.name, path: sug[0].e.path || '' }; m.linkBy = { how: 'ocr', no: sug[0].no, at: Date.now() }; linked++;
+        }
+        saveData();
+      }
+    } finally { OCR.running = false; OCR.current = null; await ocrStop(); }
+    if (linked) { toast(linked + (linked === 1 ? ' Scan wurde' : ' Scans wurden') + ' per Texterkennung mit dem Original-Angebot verknüpft.', { ms: 7000 }); await scanContracts(); refreshShelfMarks(); }
+    else ocrRender();
+  }
+  // contract view: what the text recognition found and the likely originals
+  function scanHelp(c) {
+    var m = B.data.contracts[c.key] || {}, o = m.ocr, h = '';
+    if (!(c.parsed && c.parsed.noText)) o = null;
+    else if (OCR.current === c.key) h += '<p class="small"><strong>Texterkennung läuft …</strong> Die App liest den Scan gerade (lokal, kein Upload).</p>';
+    else if (OCR.failed && !o) h += '<p class="small warn-txt">' + esc(OCR.failed) + '</p>';
+    else if (o && o.err) h += '<p class="small">Texterkennung hat nicht geklappt (' + esc(o.err) + '). <button type="button" class="linkish" data-act="ocrredo" data-key="' + esc(c.key) + '">Erneut versuchen</button></p>';
+    else if (o) h += '<p class="small">Im Scan erkannt: ' + (o.nos && o.nos.length ? 'Angebotsnummer ' + esc(o.nos.join(', ')) : 'keine Angebotsnummer') + (o.cust ? ' · Kundennummer ' + esc(o.cust) : '') +
+      '. <button type="button" class="linkish" data-act="ocrredo" data-key="' + esc(c.key) + '">Erneut lesen</button></p>';
+    else if (ocrOn() && c.parsed && c.parsed.noText) h += '<p class="small muted">Texterkennung folgt gleich.</p>';
+    var sug = linkSuggestions(c);
+    if (sug.length) h += '<div class="sugbox"><p class="small"><strong>Passt eines davon?</strong></p>' + sug.map(function (x) {
+      return '<div class="sugrow"><div><strong>' + esc(x.e.name.replace(/\.pdf$/i, '')) + '</strong> <span class="muted small">' + esc((x.e.path ? x.e.path + ' · ' : '') + fmtDate(x.e.mtime)) + '</span><br><span class="small muted">' + esc(x.why.join(' · ') || 'ähnlich') + '</span></div>' +
+        '<button type="button" class="btn small' + (x === sug[0] ? ' primary' : '') + '" data-act="linksug" data-key="' + esc(c.key) + '" data-i="' + x.i + '">Das ist es</button></div>';
+    }).join('') + '</div>';
+    return h;
   }
   function linkedOfferNames() {
     var set = new Set();
@@ -4552,7 +4691,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (m.factorFrom) add('ff:' + c.key, 2, 'Faktor bestätigen: ' + lab, 'Faktor ' + deNum(m.factor) + ' wurde aus der Abrechnung errechnet.', '<button type="button" class="btn small primary" data-act="factorok" data-key="' + esc(c.key) + '">Bestätigen</button> ' + open);
       if (m.closed && stmtOf(m)) add('cp:' + c.key, 2, 'Zahlung trotz „erledigt“: ' + lab, 'Abrechnung ' + (stmtOf(m).no || ''), '<button type="button" class="btn small" data-act="closedclear" data-key="' + esc(c.key) + '">Erledigt-Vermerk entfernen</button>');
       var z = zeroInfo(c, k);
-      if (z && z.kind === 'check' && !zeroConfirmed(c, z)) add('zc:' + c.key, 3, 'Provision nicht erkannt: ' + lab, z.why, '<button type="button" class="btn small" data-act="checkok" data-key="' + esc(c.key) + '" data-v="zc">Passt so</button> ' + open);
+      if (z && z.kind === 'check' && !zeroConfirmed(c, z)) {
+        if (isOpenScan(c)) {
+          var sg = linkSuggestions(c)[0], oc = m.ocr;
+          add('zc:' + c.key, 3, 'Scan zuordnen: ' + c.file.name, sg ? 'Vorschlag: ' + sg.e.name.replace(/\.pdf$/i, '') + ' – ' + (sg.why.join(' · ') || 'ähnlich') : OCR.current === c.key ? 'Texterkennung läuft …' : oc ? 'Im Scan nichts Eindeutiges erkannt – Original von Hand wählen.' : 'Texterkennung folgt gleich.',
+            (sg ? '<button type="button" class="btn small primary" data-act="linksug" data-key="' + esc(c.key) + '" data-i="' + sg.i + '">Verknüpfen</button> ' : '') + '<button type="button" class="btn small" data-act="checkok" data-key="' + esc(c.key) + '" data-v="zc">Passt so</button> ' + open);
+        } else add('zc:' + c.key, 3, 'Provision nicht erkannt: ' + lab, z.why, '<button type="button" class="btn small" data-act="checkok" data-key="' + esc(c.key) + '" data-v="zc">Passt so</button> ' + open);
+      }
       if (dateIssue(c) && !(z && z.kind === 'none')) add('di:' + c.key, 3, 'Unterschriftsdatum prüfen: ' + lab, 'Eine Abrechnung für diesen Vertrag ist älter als das Datum.', open);
       if (!hasProv(k)) return;
       if (!m.billed) {
@@ -5209,7 +5354,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     h += '<div class="biz-top"><div><h1>' + esc(c.offerNo ? 'Angebot ' + c.offerNo : c.file.name) + '</h1><p class="sub">' + esc(cname) + '</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="pdf" data-key="' + esc(c.key) + '">PDF ansehen</button></div></div>';
     if (c.linked) {
-      h += '<div class="panel pad-in linkbox"><div class="ki-row"><p>Die Daten stammen aus dem Original-Angebot <strong>' + esc(c.linked) + '</strong> im Angebote-Ordner. Das unterschriebene Dokument bleibt der Scan.</p>' +
+      var lb = (B.data.contracts[c.key] || {}).linkBy;
+      h += '<div class="panel pad-in linkbox"><div class="ki-row"><p>Die Daten stammen aus dem Original-Angebot <strong>' + esc(c.linked) + '</strong> im Angebote-Ordner. Das unterschriebene Dokument bleibt der Scan.' +
+        (lb && lb.how === 'ocr' ? '<br><span class="small">Automatisch verknüpft: Angebotsnummer ' + esc(lb.no || '') + ' per Texterkennung im Scan gefunden.</span>' : '') + '</p>' +
         '<button type="button" class="btn small" data-act="unlink" data-key="' + esc(c.key) + '">Verknüpfung lösen</button></div></div>';
     } else {
       if (c.linkMissing) h += '<div class="panel pad-in warnbox"><p>Das verknüpfte Original „' + esc(c.linkMissing) + '“ liegt nicht mehr im Angebote-Ordner. Bitte neu verknüpfen.</p></div>';
@@ -5218,7 +5365,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           : p.noText ? '<strong>Dieses PDF enthält keinen lesbaren Text, vermutlich ein Scan.</strong> Verknüpfe es mit dem digitalen Original-Angebot, dann liest die App Kunde und Positionen von dort.'
           : 'Keine Angebotsnummer und keine Preistabelle gefunden – vielleicht ist das gar kein Vertrag. Sonst mit dem Original-Angebot verknüpfen oder die Provision manuell eintragen.') + '</p>' +
           '<div class="biz-actions"><button type="button" class="btn small primary" data-act="linkpick" data-key="' + esc(c.key) + '">Original-Angebot verknüpfen</button>' +
-          (!p.offerNo ? '<button type="button" class="btn small" data-act="ignore" data-key="' + esc(c.key) + '">Ist kein Vertrag – ausblenden</button>' : '') + '</div></div>';
+          (!p.offerNo ? '<button type="button" class="btn small" data-act="ignore" data-key="' + esc(c.key) + '">Ist kein Vertrag – ausblenden</button>' : '') + '</div></div>' +
+          scanHelp(c);
         if (B.linkPick === c.key) {
           h += '<div class="linkpick"><input type="search" class="txt" id="linkSearch" placeholder="Angebot suchen (Name, Nummer)" autocomplete="off" value="' + esc(B.linkQ || '') + '">' +
             '<ul class="shelf-list" id="linkList"></ul></div>';
@@ -5475,6 +5623,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<p class="sub">Überfällig zählt ab der letzten eingelesenen Abrechnung: Ist die Provision laut Ablauf so viele Monate vorher fällig gewesen und nicht gekommen, steht der Vertrag unter „Überfällig“.</p>';
     var tys = new Set([cy, cy + 1]); Object.keys(settingsOf().targets || {}).forEach(function (y) { if (/^\d{4}$/.test(y)) tys.add(Number(y)); });
     tys = Array.from(tys).sort();
+    h += '<h2 class="h2">Eingescannte Verträge</h2><div class="panel pad-in"><label class="chk"><input type="checkbox" id="setOcr"' + (ocrOn() ? ' checked' : '') + '> Texterkennung für Scans: Angebotsnummer und Kundennummer lesen und das Original-Angebot automatisch verknüpfen</label>' +
+      '<p class="sub" style="margin-top:6px">Läuft nur hier am PC im Browser, nichts wird hochgeladen. Beim ersten Scan lädt die App die Texterkennung einmalig (ca. 5 MB) von ihrer eigenen Adresse.</p></div>';
     h += '<h2 class="h2" id="goals">Ziele</h2><p class="sub">Neukunden zählen im Monat nach der Installation, MQ-Kunden sofort. Übersicht unter <button type="button" class="linkish" data-go="goals">Ziele</button>.</p>' +
       '<div class="panel"><div class="tbl-wrap"><table class="tbl tgttbl"><thead><tr><th>Jahr</th><th>Neukunden (Stück)</th><th>Neuer MRR (€)</th><th>Provision (€)</th></tr></thead><tbody>' +
       tys.map(function (y) {
@@ -6379,17 +6529,32 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (act === 'link') {
       var ce = B.contracts.find(function (x) { return x.key === B.linkPick; }), en = F.entries[Number(b.dataset.i)];
       if (!ce || !en) return;
-      meta(ce).dataFrom = { name: en.name, path: en.path || '' };
+      meta(ce).dataFrom = { name: en.name, path: en.path || '' }; meta(ce).linkBy = { how: 'hand', at: Date.now() };
       B.linkPick = null; saveData();
       toast('Verknüpft mit „' + en.name + '“. Daten werden übernommen …');
       B.view = { kind: 'contract', key: ce.key };
       scanContracts().then(function () { refreshShelfMarks(); });
       return;
     }
+    if (act === 'linksug') {
+      var cs = B.contracts.find(function (x) { return x.key === b.dataset.key; }), es = F.entries[Number(b.dataset.i)];
+      if (!cs || !es) return;
+      var msug = meta(cs); msug.dataFrom = { name: es.name, path: es.path || '' }; msug.linkBy = { how: 'vorschlag', at: Date.now() };
+      B.linkPick = null; saveData();
+      toast('Verknüpft mit „' + es.name + '“. Daten werden übernommen …');
+      scanContracts().then(function () { refreshShelfMarks(); });
+      return;
+    }
+    if (act === 'ocrredo') {
+      var co = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (!co) return;
+      delete meta(co).ocr; saveData(); OCR.failed = ''; renderBiz(); ocrRun();
+      return;
+    }
     if (act === 'unlink') {
       var cu2 = B.contracts.find(function (x) { return x.key === b.dataset.key; });
       if (!cu2) return;
-      delete meta(cu2).dataFrom; saveData();
+      var mu = meta(cu2); if (mu.linkBy && mu.linkBy.how === 'ocr') mu.noAutoLink = true;   // don't link the same scan again by itself
+      delete mu.dataFrom; delete mu.linkBy; saveData();
       toast('Verknüpfung gelöst.');
       scanContracts().then(function () { refreshShelfMarks(); });
       return;
@@ -6510,6 +6675,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         .catch(function (err) { toast('Import fehlgeschlagen (' + (err.message || err) + ').', { ms: 6000 }); });
       return;
     }
+    if (t.id === 'setOcr') { settingsOf().ocr = t.checked; saveData(); toast(t.checked ? 'Texterkennung an.' : 'Texterkennung aus.'); if (t.checked) ocrRun(); return; }
     if (t.id === 'goalYearSel') { B.goalYear = Number(t.value); renderBiz(); return; }
     if (t.classList && t.classList.contains('tgt-in')) {
       var tv = t.value.trim() === '' ? null : parseNum(String(t.value).replace(/[^\d,.\-]/g, ''));

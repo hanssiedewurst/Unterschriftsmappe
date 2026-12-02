@@ -1,8 +1,9 @@
 /* Offline-Speicher der Unterschriftenmappe.
    Bei jeder Änderung an den App-Dateien VERSION hochzählen (v1 -> v2 ...),
    damit die iPads die neue Fassung abholen. */
-const VERSION = 'v55';
+const VERSION = 'v56';
 const CACHE = 'unterschriftenmappe-' + VERSION;
+const OCR_CACHE = 'um-ocr-1';   // bei neuer Fassung von lib/ocr hochzählen
 
 const CORE = [
   './',
@@ -30,7 +31,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('unterschriftenmappe-') && k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => (k.startsWith('unterschriftenmappe-') && k !== CACHE) || (k.startsWith('um-ocr-') && k !== OCR_CACHE)).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -67,8 +68,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Alles andere: zuerst aus dem Speicher, sonst holen und ablegen.
+  // Die Texterkennung (lib/ocr, nur am PC gebraucht) liegt in einem eigenen Speicher, der bei Updates erhalten bleibt.
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
+    const cache = await caches.open(url.pathname.indexOf('/lib/ocr/') >= 0 ? OCR_CACHE : CACHE);
     const hit = await cache.match(req, { ignoreSearch: true });
     if (hit) return hit;
     try {
