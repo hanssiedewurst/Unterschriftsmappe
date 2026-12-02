@@ -739,7 +739,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 53</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 54</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4242,7 +4242,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   // MQ customers count right away (entry date). Existing-customer contracts don't count as new customers.
   function targetsOf(y) { var t = (settingsOf().targets || {})[y]; return t || {}; }
   function goalData(Y) {
-    var rows = []; for (var i = 0; i < 12; i++) rows.push({ nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0 });
+    var rows = []; for (var i = 0; i < 12; i++) rows.push({ nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0 });
     var items = [], planned = [], openInst = 0;
     B.contracts.forEach(function (c) {
       var k = calc(c), m = k.m;
@@ -4252,7 +4252,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (m.installed && m.installedAt) {
         var d = new Date(m.installedAt), idx = d.getFullYear() * 12 + d.getMonth() + 1;
         if (Math.floor(idx / 12) !== Y) return;
-        var r = rows[idx % 12]; r[kind]++; r.mrr += mrr; r.prov += k.prov;
+        var r = rows[idx % 12]; r[kind]++; r.mrr += mrr; r.prov += k.prov; r.cmrr += mrr; r.cprov += k.prov;
         items.push({ idx: idx, kind: kind, c: c, k: k, mrr: mrr, prov: k.prov, date: m.installedAt });
       } else if (!m.installed && m.plannedAt) {
         var pd = new Date(m.plannedAt), pidx = pd.getFullYear() * 12 + pd.getMonth() + 1;
@@ -4266,7 +4266,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var r = rows[idx % 12]; r.mq++; r.mrr += q.mrr || 0; r.prov += q.prov || 0;
       items.push({ idx: idx, kind: 'mq', q: q, mrr: q.mrr || 0, prov: q.prov || 0, date: new Date(q.date + 'T12:00:00').getTime() });
     });
-    var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0 });
+    var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0 });
     var pl = planned.reduce(function (a, x) { a.mrr += x.mrr; a.prov += x.prov; return a; }, { mrr: 0, prov: 0 });
     items.sort(function (a, b) { return a.idx - b.idx || a.date - b.date; });
     planned.sort(function (a, b) { return a.date - b.date; });
@@ -4881,7 +4881,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var cy = new Date().getFullYear(), ni = nowIdx();
     var ys = new Set([cy]);
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
-    all.forEach(function (x) { ys.add(yearOf(x.c.signed)); var e = effIdx(x.k.m); if (e === null) e = planIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
+    all.forEach(function (x) { if (x.k.m.installedAt) { var di = new Date(x.k.m.installedAt); ys.add(di.getMonth() === 11 ? di.getFullYear() + 1 : di.getFullYear()); } var e = effIdx(x.k.m); if (e === null) e = planIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
     (B.data.payments || []).forEach(function (pp) { var y = Number(payMonth(pp).slice(0, 4)); if (y) ys.add(y); });
     var years = Array.from(ys).sort(function (a, b) { return b - a; });
     if (!B.yYear || years.indexOf(B.yYear) < 0) B.yYear = cy;
@@ -4889,9 +4889,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var blank = function () { return { n: 0, prov: 0, mrr: 0, en: 0, exp: 0, enoF: 0, paid: 0, pc: 0, fc: 0, fcn: 0 }; };
     for (var i = 0; i < 12; i++) rows.push(blank());
     var mdays = medianInstallDays(), lag = payLag(), af = avgFactor();
+    var gY = goalData(Y);
+    gY.rows.forEach(function (g, i) { rows[i].n = g.nk + g.bk; rows[i].mrr = g.cmrr; rows[i].prov = g.cprov; });
     all.forEach(function (x) {
       var k = x.k;
-      if (yearOf(x.c.signed) === Y) { var r = rows[new Date(x.c.signed).getMonth()]; r.n++; r.prov += k.prov; try { var mr = mrrOf(x.c.parsed).mrr; if (mr) r.mrr += mr; } catch (e) {} }
       if (!hasProv(k) || k.m.closed && !k.m.paymentId || (k.m.legacy && k.m.billed) || (!k.m.billed && !afterCutoff(x.c))) return;
       var e = effIdx(k.m);
       if (e !== null && Math.floor(e / 12) === Y) {
@@ -4913,16 +4914,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       r.paid += pp.amount || 0; r.pc++;
     });
     var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, blank());
-    var prevN = 0, prevMrr = 0, prevProv = 0;
-    all.forEach(function (x) { if (yearOf(x.c.signed) === Y - 1) { prevN++; prevProv += x.k.prov; try { prevMrr += mrrOf(x.c.parsed).mrr || 0; } catch (e) {} } });
+    var gP = goalData(Y - 1), prevN = gP.tot.nk + gP.tot.bk, prevMrr = gP.tot.cmrr, prevProv = gP.tot.cprov;
     var tg = (settingsOf().targets || {})[Y] || {};
     var h = provNav('year');
-    h += '<div class="biz-top"><div><h1>Jahr ' + Y + '</h1><p class="sub">Ablauf: Vertrag › Installation › erste Abo-Abrechnung › Provision (' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat). Bezahlte Verträge zählen bei „Erwartet“ im Monat, in dem die Zahlung tatsächlich kam. Klick auf einen Monat öffnet den Monatsabschluss.</p></div>' +
+    h += '<div class="biz-top"><div><h1>Jahr ' + Y + '</h1><p class="sub">Verträge, MRR und Provision zählen im Monat nach der Installation (erste Rechnung), wie bei den Zielen – das Unterschriftsdatum spielt keine Rolle; MQ-Kunden stehen unter Ziele. Die Provision kommt ' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat („Erwartet“). Bezahlte Verträge zählen bei „Erwartet“ im Monat, in dem die Zahlung tatsächlich kam. Klick auf einen Monat öffnet den Monatsabschluss.</p></div>' +
       '<div class="biz-actions"><label class="sr" for="yYearSel">Jahr</label><select id="yYearSel" class="sel">' + years.map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn" data-act="print">Drucken</button></div></div>';
     h += '<div class="tiles">' +
-      tile('Neuer MRR', eur(round2(tot.mrr)), tot.n + (tot.n === 1 ? ' Vertrag' : ' Verträge') + ' (nach Unterschrift)' + (prevN ? ' · Vorjahr ' + eur(round2(prevMrr)) : '')) +
-      tile('Provision verkauft', eur(round2(tot.prov)), (tot.n ? 'Ø ' + eur(round2(tot.prov / tot.n)) + ' pro Vertrag' : '') + (prevN ? ' · Vorjahr ' + eur(round2(prevProv)) : '')) +
+      tile('Neuer MRR', eur(round2(tot.mrr)), tot.n + (tot.n === 1 ? ' Vertrag' : ' Verträge') + ' installiert' + (prevN ? ' · Vorjahr ' + eur(round2(prevMrr)) : '')) +
+      tile('Provision', eur(round2(tot.prov)), (tot.n ? 'Ø ' + eur(round2(tot.prov / tot.n)) + ' pro Vertrag' : '') + (prevN ? ' · Vorjahr ' + eur(round2(prevProv)) : '')) +
       tile('Eingegangen', eur(round2(tot.paid)), tot.pc + (tot.pc === 1 ? ' Zahlung' : ' Zahlungen') + ' · erwartet ' + eur(round2(tot.exp)) + (tot.enoF ? ' + ' + tot.enoF + ' ohne Faktor' : '')) +
       tile('Prognose', tot.fc ? '≈ ' + eur(round2(tot.fc)) : '–', 'kommt ' + (Y === cy ? 'bis Jahresende' : Y > cy ? 'in ' + Y : '') + ' noch · Ø-Faktor ' + deNum(af) + ', Installation Ø ' + mdays + ' Tage') +
       '</div>';
@@ -4947,7 +4947,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var diff = r.pc && r.en && !r.enoF ? round2(r.paid - r.exp) : null;
       var closed = (settingsOf().closedMonths || {})[Y + '-' + String(i + 1).padStart(2, '0')];
       h += '<tr' + (empty ? ' class="dim"' : '') + (i === cm && Y === cy ? ' aria-current="true"' : '') + '><td><button type="button" class="linkish" data-go="month:' + Y + '-' + String(i + 1).padStart(2, '0') + '">' + MONTHS[i] + '</button>' + (closed ? ' <span class="pill okp" title="abgeschlossen am ' + esc(isoToDmy(closed)) + '">✓</span>' : '') +
-          (r.n ? ' <button type="button" class="linkish small" data-act="modmonth" data-y="' + Y + '" data-m="' + i + '" title="Module des Monats">Module</button>' : '') + '</td>' +
+          '</td>' +
         '<td class="num">' + (r.n || '–') + '</td><td class="num">' + (r.n ? eur(round2(r.mrr)) : '–') + '</td><td class="num">' + (r.n ? (r.prov > 0.004 ? eur(round2(r.prov)) : '<span class="muted">keine</span>') : '–') + '</td>' +
         '<td class="num">' + (r.en ? (r.en > r.enoF ? eur(round2(r.exp)) : '') + ' <span class="muted">(' + r.en + ')</span>' + (r.enoF ? '<br><span class="muted small">' + r.enoF + ' ohne Faktor</span>' : '') : '–') + '</td>' +
         '<td class="num">' + (r.pc ? eur(round2(r.paid)) : (!future && r.en ? '<span class="muted">keine Zahlung</span>' : '–')) + '</td>' +
@@ -4956,7 +4956,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     });
     flush();
     h += '</tbody><tfoot><tr><td>Summe ' + Y + '</td><td class="num">' + tot.n + '</td><td class="num">' + eur(round2(tot.mrr)) + '</td><td class="num">' + eur(round2(tot.prov)) + '</td><td class="num">' + eur(round2(tot.exp)) + '</td><td class="num">' + eur(round2(tot.paid)) + '</td><td></td><td class="num">' + (tot.fc ? '≈ ' + eur(round2(tot.fc)) : '') + '</td></tr></tfoot></table></div></div>';
-    h += '<p class="sub">„Erwartet“ braucht das Installationsdatum. „Prognose“ rechnet unbezahlte Verträge mit deinem Ø-Faktor und – wenn noch nicht installiert – mit deiner üblichen Installationszeit; überfällige zählen im laufenden Monat. Das ist eine Schätzung. Jahresziel unter Einstellungen.</p>';
+    h += '<p class="sub">„Erwartet“ braucht das Installationsdatum. „Prognose“ rechnet unbezahlte Verträge mit deinem Ø-Faktor und – wenn noch nicht installiert – mit deiner üblichen Installationszeit; überfällige zählen im laufenden Monat. Das ist eine Schätzung. Ziele unter Einstellungen → Ziele.</p>';
     return h;
   }
 
