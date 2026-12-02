@@ -713,7 +713,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 46</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 47</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3729,6 +3729,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (mm && mm.factorFrom) return true;
     return badChecks(c).length > 0;
   }
+  // the same checks as needsCheck, in words (shown under "Zu erledigen")
+  function checkReasons(c) {
+    var p = c.parsed || {}, out = [], mm = B.data.contracts[c.key];
+    if (!p.ok) out.push('PDF konnte nicht gelesen werden');
+    var ki = kiInfo(c);
+    if (ki && ki.assumed) out.push('KI-Stufe im Paket nicht erkennbar, kleinste angenommen – im Vertrag wählen');
+    if (mm && mm.existing && calc(c).noAddon) out.push('als Bestandskunde markiert, aber kein Zusatzprodukt im Angebot gefunden');
+    if (c.linkMissing) out.push('verknüpftes Original-Angebot nicht mehr gefunden');
+    if (c.custNo && c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo) out.push('Kundennummer im PDF (' + c.custNo + ') passt nicht zur Angebotsnummer (' + c.noFromOffer + ')');
+    if (!c.custNo) out.push('keine Kundennummer erkannt – auf der Kundenseite eintragen');
+    if (!c.custName && !(mm && mm.custName)) out.push('kein Kundenname erkannt – auf der Kundenseite eintragen');
+    badChecks(c).forEach(function (k) { out.push('Summe der Positionen (' + (SEC_NAME[k] || k) + ') passt nicht zur Gesamtsumme im Angebot – Positionen im Vertrag mit dem PDF vergleichen'); });
+    return out;
+  }
   // a section matters for the commission only if some rule for it pays (default: only monthly)
   function provSection(sec, when) {
     return B.data.rules.some(function (r) { return r.sec === sec && r.type !== 'none' && ruleActive(r, when); });
@@ -4109,7 +4123,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (c.parsed.noText && !c.linked) out.push('<span class="pill warn">Scan</span>');
     else if (c.linked) out.push('<span class="pill">Scan · Original verknüpft</span>');
     if (dateIssue(c)) out.push('<span class="pill warn" title="Unterschriftsdatum liegt nach der ersten Abrechnung">Datum prüfen</span>');
-    else if (needsCheck(c) && !(c.parsed.noText && !c.linked)) out.push('<span class="pill warn">prüfen</span>');
+    else if (needsCheck(c) && !(c.parsed.noText && !c.linked)) out.push('<span class="pill warn" title="' + esc(checkReasons(c).join(' · ')) + '">prüfen</span>');
     return out.join(' ');
   }
   function renderBiz() {
@@ -4319,7 +4333,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           if (e !== null && e <= r + 1) add('nf:' + c.key, 3, 'Faktor fehlt: ' + lab, 'Provision ' + eur(k.prov) + ', erwartet ' + idxLabel(e), factorInput(c, m));
         }
       }
-      if (needsCheck(c) && !m.factorFrom && !dateIssue(c) && !(z && z.kind === 'check')) add('nc:' + c.key, 4, 'Prüfen: ' + lab, 'Erkannte Positionen oder Kundennummer passen nicht ganz.', open);
+      if (needsCheck(c) && !m.factorFrom && !dateIssue(c) && !(z && z.kind === 'check')) add('nc:' + c.key, 4, 'Prüfen: ' + lab, checkReasons(c).join(' · ') || 'Erkannte Angaben passen nicht ganz.', open);
     });
     partialCustomers().filter(function (x) { return x.state === 'alert' && x.g.contracts.some(afterCutoff); }).forEach(function (x) {
       add('pc:' + x.g.no, 2, 'Teilweise bezahlt: ' + (x.g.name || 'KD ' + x.g.no), 'Eingegangen ' + eur(x.ist) + ' von ' + eur(x.soll) + ', seit ' + x.since + (x.since === 1 ? ' Monat' : ' Monaten') + ' nichts',
