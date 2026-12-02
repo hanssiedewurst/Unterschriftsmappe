@@ -721,7 +721,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 50</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 51</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4174,6 +4174,18 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return d.getFullYear() * 12 + d.getMonth() + payLag();
   }
   function idxLabel(i) { return MONTHS[i % 12] + ' ' + Math.floor(i / 12); }
+  // paid through a statement/payment: the month the money actually came
+  function paidPay(m) { return m.billed && m.paymentId ? payById(m.paymentId) : null; }
+  function paidIdx(m) {
+    var pp = paidPay(m); if (!pp) return null;
+    var ym = payMonth(pp); return ym.length === 7 ? monthIdx(ym) : null;
+  }
+  // month a contract counts in: paid ones in the payment month, otherwise the expected month
+  function effIdx(m) { var p = paidIdx(m); return p !== null ? p : expIdx(m); }
+  function paidLabel(m) {
+    var pp = paidPay(m); if (!pp) return '';
+    return 'Bezahlt ' + idxLabel(paidIdx(m)) + (pp.stmt ? ' (Abrechnung ' + (pp.stmt.no || pp.stmt.file) + ')' : '');
+  }
   // planned installation (not installed yet): expected commission month from the planned date
   function planIdx(m) {
     if (m.installed || !m.plannedAt) return null;
@@ -4219,7 +4231,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var hidden = B.contracts.filter(function (c) { var m = B.data.contracts[c.key] || {}; return !m.installed && !m.billed && !m.closed && !afterCutoff(c); }).length;
     var row = function (key, pend) {
       var c = byKey.get(key); if (!c) return '';
-      var k = calc(c), m = k.m, e = expIdx(m); if (e === null) e = planIdx(m);
+      var k = calc(c), m = k.m, e = m.billed ? null : expIdx(m); if (e === null && !m.billed) e = planIdx(m);
       return '<tr' + (pend && m.installed ? ' class="donerow"' : '') + '><td>' + fmtDate(c.signed) + '</td>' +
         '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || 'Kunde nicht erkannt') + '</button>' + (c.custNo ? '<br>' + kdTag(c.custNo) : '') + '</td>' +
         '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button></td>' +
@@ -4227,7 +4239,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         (pend ? '<td>' + (m.installed ? '<span class="muted small">–</span>' : plannedInput(c, m)) + '</td>' : '') +
         '<td><label class="chk2"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (m.installed ? ' checked' : '') + ' aria-label="installiert"> ja</label></td>' +
         '<td><input class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="installedAt" value="' + esc(m.installed && m.installedAt ? isoOf(m.installedAt) : '') + '" aria-label="Installiert am"></td>' +
-        '<td>' + (e !== null ? esc(idxLabel(e)) + (m.installed ? '' : ' <span class="muted small">(geplant)</span>') : '<span class="muted">–</span>') + '</td></tr>';
+        '<td>' + (paidPay(m) ? '<span class="pill okp">bezahlt ' + esc(idxLabel(paidIdx(m))) + '</span>' : m.billed ? '<span class="pill okp">bezahlt</span>' : e !== null ? esc(idxLabel(e)) + (m.installed ? '' : ' <span class="muted small">(geplant)</span>') : '<span class="muted">–</span>') + '</td></tr>';
     };
     var pendRows = B.instSnap.pending.map(function (key) { return row(key, true); }).join('');
     var recRows = B.instSnap.recent.map(function (key) { return row(key, false); }).join('');
@@ -4708,7 +4720,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var cy = new Date().getFullYear(), ni = nowIdx();
     var ys = new Set([cy]);
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
-    all.forEach(function (x) { ys.add(yearOf(x.c.signed)); var e = expIdx(x.k.m); if (e === null) e = planIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
+    all.forEach(function (x) { ys.add(yearOf(x.c.signed)); var e = effIdx(x.k.m); if (e === null) e = planIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
     (B.data.payments || []).forEach(function (pp) { var y = Number(payMonth(pp).slice(0, 4)); if (y) ys.add(y); });
     var years = Array.from(ys).sort(function (a, b) { return b - a; });
     if (!B.yYear || years.indexOf(B.yYear) < 0) B.yYear = cy;
@@ -4720,7 +4732,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var k = x.k;
       if (yearOf(x.c.signed) === Y) { var r = rows[new Date(x.c.signed).getMonth()]; r.n++; r.prov += k.prov; try { var mr = mrrOf(x.c.parsed).mrr; if (mr) r.mrr += mr; } catch (e) {} }
       if (!hasProv(k) || k.m.closed && !k.m.paymentId || (k.m.legacy && k.m.billed) || (!k.m.billed && !afterCutoff(x.c))) return;
-      var e = expIdx(k.m);
+      var e = effIdx(k.m);
       if (e !== null && Math.floor(e / 12) === Y) {
         var r2 = rows[e % 12]; r2.en++;
         if (k.payout !== null) r2.exp += k.payout; else r2.enoF++;
@@ -4744,7 +4756,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     all.forEach(function (x) { if (yearOf(x.c.signed) === Y - 1) { prevN++; prevProv += x.k.prov; try { prevMrr += mrrOf(x.c.parsed).mrr || 0; } catch (e) {} } });
     var tg = (settingsOf().targets || {})[Y] || {};
     var h = provNav('year');
-    h += '<div class="biz-top"><div><h1>Jahr ' + Y + '</h1><p class="sub">Ablauf: Vertrag › Installation › erste Abo-Abrechnung › Provision (' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat). Klick auf einen Monat öffnet den Monatsabschluss.</p></div>' +
+    h += '<div class="biz-top"><div><h1>Jahr ' + Y + '</h1><p class="sub">Ablauf: Vertrag › Installation › erste Abo-Abrechnung › Provision (' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat). Bezahlte Verträge zählen bei „Erwartet“ im Monat, in dem die Zahlung tatsächlich kam. Klick auf einen Monat öffnet den Monatsabschluss.</p></div>' +
       '<div class="biz-actions"><label class="sr" for="yYearSel">Jahr</label><select id="yYearSel" class="sel">' + years.map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn" data-act="print">Drucken</button></div></div>';
     var pct = function (v, t) { return t ? ' · ' + Math.round(v / t * 100) + ' % von ' + (t >= 1000 ? eur(t) : eur(t)) + ' Ziel' : ''; };
@@ -4791,12 +4803,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function viewMonth() {
     var ym = B.view.ym, mi = monthIdx(ym);
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
-    var expected = all.filter(function (x) { return hasProv(x.k) && expIdx(x.k.m) === mi && !(x.k.m.legacy && x.k.m.billed) && !(x.k.m.closed && !x.k.m.paymentId) && (x.k.m.billed || afterCutoff(x.c)); });
+    var expected = all.filter(function (x) { return hasProv(x.k) && effIdx(x.k.m) === mi && !(x.k.m.legacy && x.k.m.billed) && !(x.k.m.closed && !x.k.m.paymentId) && (x.k.m.billed || afterCutoff(x.c)); });
     var paysM = (B.data.payments || []).filter(function (pp) { return payMonth(pp) === ym; });
     var paidKeys = {};
     paysM.forEach(function (pp) { (pp.contracts || []).forEach(function (k) { paidKeys[k] = pp; }); });
     var came = expected.filter(function (x) { return x.k.m.billed; }), missing = expected.filter(function (x) { return !x.k.m.billed && !x.k.m.closed; });
-    var extra = all.filter(function (x) { return paidKeys[x.c.key] && expIdx(x.k.m) !== mi; });
+    var extra = all.filter(function (x) { return paidKeys[x.c.key] && effIdx(x.k.m) !== mi; });
     var unmatched = [];
     paysM.forEach(function (pp) { if (pp.stmt) pp.stmt.lines.forEach(function (l) { if (!l.matched && !l.other) unmatched.push({ l: l, pp: pp }); }); });
     var closed = (settingsOf().closedMonths || {})[ym];
@@ -5070,7 +5082,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<div class="stat"><span class="k">Status</span>' +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (k.m.installed ? ' checked' : '') + '> Installiert</label>' +
         (k.m.installed ? '<label class="sr" for="ia-' + esc(c.key) + '">Installiert am</label><input id="ia-' + esc(c.key) + '" class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="installedAt" value="' + esc(k.m.installedAt ? isoOf(k.m.installedAt) : '') + '">' +
-          (expIdx(k.m) !== null ? '<span class="s">Provision erwartet ' + esc(idxLabel(expIdx(k.m))) + '</span>' : '') :
+          (paidPay(k.m) ? '<span class="s">' + esc(paidLabel(k.m)) + '</span>' : expIdx(k.m) !== null && !k.m.billed ? '<span class="s">Provision erwartet ' + esc(idxLabel(expIdx(k.m))) + '</span>' : '') :
           '<label class="fld" style="margin-top:4px"><span class="s">Installation geplant am</span>' + plannedInput(c, k.m) + '</label>' +
           (k.m.plannedAt ? '<span class="s">' + (plannedFuture(k.m) ? 'Provision erwartet ' + esc(idxLabel(planIdx(k.m))) + ' (geplant)' : 'Termin ist vorbei – installiert? Häkchen setzen.') + '</span>' : '')) +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="billed"' + (k.m.billed ? ' checked' : '') + '> Bezahlt' + (k.m.billedAt ? ' <span class="muted">' + fmtDate(k.m.billedAt) + '</span>' : '') + '</label>' +

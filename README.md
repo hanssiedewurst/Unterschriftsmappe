@@ -166,7 +166,7 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 
 **Jahr:** Bildet den Ablauf *Vertrag › Installation › erste Abo-Abrechnung › Provision* ab.
 - Kacheln: **Neuer MRR** (Summe der Monatsbeträge ohne Nutzerlizenzen, mit Vorjahr), **Provision verkauft**, **Eingegangen** und **Prognose** (was bis Jahresende voraussichtlich noch kommt, mit Ø-Faktor und deiner üblichen Installationszeit geschätzt).
-- Pro Monat: Verträge, neuer MRR, Provision (nach Unterschriftsdatum), **Erwartet** (Auszahlung im Monat, in dem die Provision kommen sollte, standardmäßig 2 Monate nach dem Installationsmonat), **Eingegangen** (nach Abrechnungsmonat) und **Differenz** („passt“ bis 2 € Abweichung; mehr als erwartet steht neutral, weniger rot).
+- Pro Monat: Verträge, neuer MRR, Provision (nach Unterschriftsdatum), **Erwartet** (Auszahlung im Monat, in dem die Provision kommen sollte, standardmäßig 2 Monate nach dem Installationsmonat; ist ein Vertrag laut Abrechnung schon bezahlt, zählt er im Monat der tatsächlichen Zahlung, damit Erwartet und Eingegangen zusammenpassen), **Eingegangen** (nach Abrechnungsmonat) und **Differenz** („passt“ bis 2 € Abweichung; mehr als erwartet steht neutral, weniger rot).
 - Ist ein **Jahresziel** eingetragen, zeigt ein Balken den Stand.
 - Ein Klick auf einen Monat öffnet den **Monatsabschluss**: was erwartet war und fehlt, was gekommen ist, was zusätzlich kam und was ohne Zuordnung ist. **Monat abschließen** vermerkt, dass du ihn geprüft hast.
 
