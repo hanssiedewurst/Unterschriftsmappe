@@ -741,7 +741,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 56</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 57</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3712,7 +3712,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var prov = mode === 'none' ? 0 : mode === 'manual' && m.provOverride !== null && m.provOverride !== undefined ? m.provOverride : auto;
     var payout = mode === 'none' ? 0 : m.factor !== null && m.factor !== undefined ? round2(prov * m.factor) : null;
     var res = { lines: lines, auto: auto, prov: prov, payout: payout, m: m, mode: mode, ki: info, existing: existing,
-             noAddon: existing && !lines.some(function (l) { return l.addon && l.prov > 0; }) };
+             noAddon: existing && mode === 'auto' && !lines.some(function (l) { return l.addon && l.prov > 0; }) };
     // what the commission would have been without discounts (list price = quantity × unit price, no negative discount lines)
     res.listProv = prov; res.listPayout = payout; res.discLoss = 0; res.discount = 0;
     if (!c._noList && mode === 'auto') {
@@ -4283,7 +4283,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (z && z.kind === 'none') out.push('<span class="pill" title="' + esc(z.why) + '">keine Provision</span>');
 
     if (k.mode === 'manual') out.push('<span class="pill">manuell</span>');
-    if (k.existing && k.mode === 'auto') out.push('<span class="pill">Bestandskunde</span>');
+    if (k.existing && k.mode !== 'none') out.push('<span class="pill">Bestandskunde</span>');
     if (k.m.legacy && k.m.billed) out.push('<span class="pill">Altbestand</span>');
     if (c.parsed.noText && !c.linked) out.push('<span class="pill warn">Scan</span>');
     else if (c.linked) out.push('<span class="pill">Scan · Original verknüpft</span>');
@@ -5381,7 +5381,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
             return '<button type="button" data-act="mode" data-mode="' + o[0] + '" data-key="' + esc(c.key) + '" aria-pressed="' + (k.mode === o[0]) + '">' + o[1] + '</button>';
           }).join('') + '</div>' +
         (k.mode === 'manual' ? '<label class="sr" for="po-' + esc(c.key) + '">Provision manuell</label><input id="po-' + esc(c.key) + '" class="factor wide" type="text" inputmode="decimal" data-key="' + esc(c.key) + '" data-f="provOverride" value="' + esc(k.m.provOverride === null || k.m.provOverride === undefined ? '' : deNum(k.m.provOverride.toFixed(2))) + '" placeholder="' + esc(deNum(k.auto.toFixed(2))) + '">' : '') +
-        (k.mode === 'auto' ? '<label class="chk existing"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="existing"' + (k.existing ? ' checked' : '') + '> Bestandskunde</label>' : '') +
+        (k.mode !== 'none' ? '<label class="chk existing"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="existing"' + (k.existing ? ' checked' : '') + '> Bestandskunde</label>' + (k.mode === 'manual' && k.existing ? '<span class="s">Zählt nicht als Neukunde.</span>' : '') : '') +
         '<span class="s">' + (k.mode === 'none' ? 'Für diesen Vertrag gibt es keine Provision' : k.mode === 'manual' ? 'Nach Regeln wären es ' + eur(k.auto)
           : zeroInfo(c, k) ? esc(zeroInfo(c, k).why) : k.existing ? 'Nur Zusatzprodukte zählen: ' + esc(addonNames()) : 'Nach Regeln berechnet') + '</span>' +
         (k.discLoss > 0.004 ? '<span class="s disc">Ohne Rabatt wären es ' + eur(k.listProv) + ' (' + eur(k.discLoss) + ' mehr)' + (k.discount ? '. Rabatt im Angebot: ' + eur(k.discount) + ' pro Monat' : '') + '.</span>' : '') + '</div>' +
