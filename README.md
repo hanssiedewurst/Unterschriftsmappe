@@ -126,7 +126,7 @@ Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene
 - Filter *Alle / Unbezahlt / Bezahlt / Faktor fehlt / Prüfen*, Sortierung nach Datum, Kunde oder Provision.
 - Pro Vertrag: Kunde und Angebot, Provision, **Faktor** (zum Eintragen), Auszahlung = Provision × Faktor, Status (installiert / bezahlt). Enter oder Pfeiltasten im Faktorfeld springen zum nächsten Vertrag. Ein ungültiger Faktor wird rot markiert und nicht gespeichert.
 - Wie viel es ohne Rabatt gewesen wäre, steht als Hinweis unter den Beträgen.
-- **Verträge ohne Provision** (Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und Grund statt 0,00 €. Konnte die App keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“.
+- **Verträge ohne Provision** (Sonderaktion, Bestandskunde ohne Zusatzprodukt, auf „Keine“ gestellt) stehen mit „keine Provision“ und Grund statt 0,00 €. Sie bleiben als Verträge in der Liste, werden aber nicht weiter bearbeitet: keine Häkchen für installiert/bezahlt, nicht unter *Installation*, *Offen* oder *Zu erledigen*, kein „prüfen“, nicht in der Mehrfachauswahl. Im Vertrag steht „Keine Provision – Installation und Zahlung werden nicht verfolgt“. Stellt man den Vertrag wieder auf *Nach Regeln* oder *Manuell* mit Betrag, ist alles wieder da. Konnte die App keine Positionen lesen (z. B. Scan), steht dort „Provision nicht erkannt“.
 - **Mehrere markieren** zeigt Auswahlkästchen, um viele Verträge auf einmal als installiert oder bezahlt abzuhaken.
 - **CSV** (öffnet sich in Excel, mit MRR, Laufzeit und Modulen) und **Drucken**.
 
