@@ -111,7 +111,7 @@ Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene
 
 **Kunden-Ordner:** In der Seitenleiste unter **Kunden** steht jeder Kunde mit seinen Verträgen: *Kunde › Angebot › Provision & Status / PDF ansehen*. Kunde, Kundennummer, Adresse, Angebotsnummer, Datum, Laufzeit und alle Positionen kommen direkt aus dem Angebots-PDF. Die Kundennummer nimmt die App aus „Kunden Nr.“ im PDF, sonst aus der Zahl vor dem „_“ in der Angebotsnummer (1006213_4216 → 1006213). Verträge mit derselben Kundennummer landen beim selben Kunden. In der Kundenübersicht steht die Kundennummer oben rechts mit einem Knopf **Kopieren**. Wurde keine gefunden, steht dort ein Feld zum Eintragen; über **Ändern** lässt sich eine Nummer auch korrigieren. Die eingetragene Nummer gilt für alle Verträge des Kunden. Passen beide Nummern nicht zusammen, wird der Vertrag mit „prüfen“ markiert. Auch den **Kundennamen** kannst du auf der Kundenseite über **Name ändern** selbst eintragen. Wurde keiner erkannt, erscheint das Feld direkt. Der eingetragene Name gilt für alle Verträge des Kunden und geht dem Namen aus dem PDF vor, **Name aus dem PDF verwenden** nimmt ihn wieder zurück.
 
-**Provision:** Der Knopf **Provision** oben öffnet den Bereich, die rote Zahl daran sind die Punkte unter *Zu erledigen*. Auf allen Provisionsseiten steht dieselbe Leiste: **Zu erledigen · Übersicht · Offen · Installation · Zahlungen · Jahr · Module · Einstellungen**, rechts das Suchfeld und „Gespeichert …“. Die Begriffe sind überall gleich: **Bezahlt** (Provision kam bzw. ist abgehakt), **Unbezahlt**, **Eingegangen** (Geld aus Abrechnungen), **Faktor fehlt**.
+**Provision:** Der Knopf **Provision** oben öffnet den Bereich, die rote Zahl daran sind die Punkte unter *Zu erledigen*. Auf allen Provisionsseiten steht dieselbe Leiste: **Zu erledigen · Übersicht · Offen · Installation · Zahlungen · Jahr · Ziele · MQ-Kunden · Module · Einstellungen**, rechts das Suchfeld und „Gespeichert …“. Die Begriffe sind überall gleich: **Bezahlt** (Provision kam bzw. ist abgehakt), **Unbezahlt**, **Eingegangen** (Geld aus Abrechnungen), **Faktor fehlt**.
 
 **Kundennummer kopieren:** Überall, wo eine Kundennummer steht (Übersicht, Offen, Installation, Abrechnungen, Teilzahlungen, Reklamation, Vertrag), kopiert das kleine Symbol daneben sie in die Zwischenablage.
 
@@ -167,14 +167,25 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 **Jahr:** Bildet den Ablauf *Vertrag › Installation › erste Abo-Abrechnung › Provision* ab.
 - Kacheln: **Neuer MRR** (Summe der Monatsbeträge ohne Nutzerlizenzen, mit Vorjahr), **Provision verkauft**, **Eingegangen** und **Prognose** (was bis Jahresende voraussichtlich noch kommt, mit Ø-Faktor und deiner üblichen Installationszeit geschätzt).
 - Pro Monat: Verträge, neuer MRR, Provision (nach Unterschriftsdatum), **Erwartet** (Auszahlung im Monat, in dem die Provision kommen sollte, standardmäßig 2 Monate nach dem Installationsmonat; ist ein Vertrag laut Abrechnung schon bezahlt, zählt er im Monat der tatsächlichen Zahlung, damit Erwartet und Eingegangen zusammenpassen), **Eingegangen** (nach Abrechnungsmonat) und **Differenz** („passt“ bis 2 € Abweichung; mehr als erwartet steht neutral, weniger rot).
-- Ist ein **Jahresziel** eingetragen, zeigt ein Balken den Stand.
+- Ist ein Ziel eingetragen, zeigt ein Balken den Stand (gleiche Zählweise wie unter *Ziele*).
 - Ein Klick auf einen Monat öffnet den **Monatsabschluss**: was erwartet war und fehlt, was gekommen ist, was zusätzlich kam und was ohne Zuordnung ist. **Monat abschließen** vermerkt, dass du ihn geprüft hast.
+
+**Ziele:** Reiter **Ziele**. Für das gewählte Jahr drei Karten mit Balken: **Neukunden (Stück)**, **Neuer MRR** und **Provision**, jeweils mit Ziel und Prozent, darunter eine Monatstabelle (Neukunden, MQ, Summe, kumuliert, Soll kumuliert, geplant, Bestandskunden, MRR, Provision) und die Liste der gezählten und der geplanten Kunden.
+- **Neukunden zählen im Monat nach der Installation.** Im Dezember installiert zählt also für Januar des Folgejahres.
+- Verträge mit dem Häkchen **Bestandskunde** zählen nicht als Neukunde, ihr MRR und ihre Provision aber schon (eigene Spalte).
+- **MQ-Kunden** zählen sofort mit ihrem Datum.
+- Verträge ohne Provision und ohne Zahlung erledigte (storniert) zählen nicht.
+- Mit eingetragenem Installationstermin steht ein Vertrag als **geplant** im Balken (heller) und in der Spalte *Geplant*. Verträge ganz ohne Termin werden als Hinweis gezählt, mit Link zur Liste *Installation*.
+- Die Ziele trägst du unter **Einstellungen → Ziele** pro Jahr ein (Neukunden in Stück, MRR und Provision in €), immer für das laufende und das nächste Jahr.
+
+**MQ-Kunden:** Reiter **MQ-Kunden** für Kunden ohne Angebot. Oben Datum, Kunde, Kundennummer (optional), MRR, Provision und Notiz eintragen, Enter oder **Hinzufügen**. Das Datum bleibt für den nächsten Eintrag stehen. Darunter die Liste, direkt in der Zeile änderbar, **Löschen** mit Rückgängig, Export als CSV. Die Einträge zählen für die Ziele (Stück, MRR, Provision), nicht für Offen, Jahr oder den Abgleich mit Abrechnungen.
 
 **Verkaufte Module:** Reiter **Module** in der Provisionsleiste, oder in der Jahresübersicht auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
 
 **Einstellungen:**
 - **Stichtag:** Unbezahlte Verträge davor werden unter *Offen*, *Zu erledigen*, bei *Teilweise bezahlt*, im *Monatsabschluss* und in *Erwartet*/*Prognose* der Jahresansicht nicht mehr mitgezählt. **Vor dem Stichtag abhaken** hakt alle alten, noch unbezahlten Verträge auf einmal als bezahlt ab (Vermerk „Altbestand“, vorher wird eine Sicherung angelegt).
-- **Überfällig ab … Monaten Verzug** (Standard 1), **„Installation unklar“ nach … Wochen** (Standard 8), Schwellen für *Teilweise bezahlt*, **Jahresziel** für neuen MRR und Provision, **Ablauf bis zur Auszahlung** (Monate nach Installation).
+- **Überfällig ab … Monaten Verzug** (Standard 1), **„Installation unklar“ nach … Wochen** (Standard 8), Schwellen für *Teilweise bezahlt*, **Ablauf bis zur Auszahlung** (Monate nach Installation).
+- **Ziele** pro Jahr: Neukunden (Stück), neuer MRR, Provision.
 - Die **Regeln** für die Provisionsberechnung (siehe unten).
 - **Sicherungen** und Export/Import der Datendatei (siehe unten).
 
@@ -201,7 +212,7 @@ Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Rege
 
 **Fehlen Verträge?** Unter den Kacheln steht, wie viele PDFs die App im Ordner gefunden hat und wie viele davon Verträge sind. **Alle Dateien anzeigen** listet jede Datei mit Status. Mehrere PDFs mit derselben Angebotsnummer zählen als ein Vertrag (die neueste gilt), Unterordner werden bis zu sechs Ebenen tief gelesen. Ist eine Datei „nicht lesbar“, liegt sie meist nur in der Cloud: in OneDrive per Rechtsklick „Immer auf diesem Gerät behalten“ wählen, dann **Neu einlesen**. Wechselt man zurück zur App, liest sie den Ordner automatisch neu ein. Nicht lesbare Dateien versucht die App beim nächsten Mal erneut.
 
-**Wo die Daten liegen:** Faktoren, Häkchen, Notizen, Zahlungen, Regeln und Einstellungen speichert die App in der Datei `_Unterschriftenmappe-Daten.json` im Ablageordner. OneDrive sichert und synchronisiert sie mit. Bitte nicht löschen.
+**Wo die Daten liegen:** Faktoren, Häkchen, Notizen, Zahlungen, MQ-Kunden, Regeln, Ziele und Einstellungen speichert die App in der Datei `_Unterschriftenmappe-Daten.json` im Ablageordner. OneDrive sichert und synchronisiert sie mit. Bitte nicht löschen.
 - Oben in der Leiste steht, ob alles gespeichert ist („Gespeichert 14:32“, „Speichert …“ oder rot „Nicht gespeichert“ mit erneutem Versuch). Beim Schließen mit ungespeicherten Änderungen fragt Edge nach.
 - Vor dem Speichern liest die App die Datei neu. Hat sie sich inzwischen geändert (z. B. an einem zweiten PC), werden beide Stände zusammengeführt statt überschrieben.
 - Kann die Datei nicht gelesen werden (z. B. OneDrive synchronisiert gerade), speichert die App **nichts**, zeigt einen roten Hinweis mit **Erneut versuchen** und versucht es beim Zurückwechseln selbst noch einmal. So kann ein Lesefehler die Daten nicht mehr leeren.

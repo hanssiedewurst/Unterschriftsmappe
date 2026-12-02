@@ -399,6 +399,24 @@ body.shelf-on .shelf {
 .goal { display: flex; align-items: center; gap: 12px; }
 .goal .bar { flex: 1; height: 10px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
 .goal .bar i { display: block; height: 100%; background: var(--accent); }
+.goal .bar i.plan { background: var(--accent-soft); }
+.goalcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.goalcard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.goalcard .k { font-size: 13px; color: var(--muted); }
+.goalcard .v { font-size: 26px; font-weight: 700; margin: 2px 0 6px; }
+.goalcard .v small { font-size: 15px; font-weight: 500; color: var(--muted); }
+.goalcard .bar { height: 10px; border-radius: 6px; background: var(--surface-2); overflow: hidden; display: flex; }
+.goalcard .bar i { display: block; height: 100%; background: var(--accent); }
+.goalcard .bar i.plan { background: #9fb0e6; }
+.goalcard .s { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.tgttbl .txt { width: 120px; }
+.tbl tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
+.mqform { display: grid; grid-template-columns: 150px minmax(140px, 1.6fr) 120px 100px 110px minmax(100px, 1fr) auto; gap: 8px; align-items: end; }
+.mqform .txt { width: 100%; min-width: 0; }
+.mqform .fld span { font-size: 12px; }
+.mqtbl .txt { width: 100%; min-width: 0; }
+.mqtbl td { vertical-align: middle; }
+@media (max-width: 1100px) { .mqform { grid-template-columns: 1fr 1fr 1fr; } }
 .reclaimtxt { white-space: pre-wrap; font: 13px/1.5 var(--f-mono, monospace); margin: 0; }
 .factor.bad { border-color: var(--danger); background: var(--danger-wash); }
 ul.plain { margin: 6px 0 0 18px; padding: 0; }
@@ -721,7 +739,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 52</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 53</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3294,9 +3312,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   /* data file in the OneDrive folder */
   /* ---------- data file: read safely, never overwrite what could not be read, merge foreign changes, keep backups ---------- */
-  var DATA_KEYS = ['rules', 'ki', 'contracts', 'payments', 'settings'];
+  var DATA_KEYS = ['rules', 'ki', 'contracts', 'payments', 'settings', 'mq'];
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function emptyData() { return { rules: clone(DEFAULT_RULES), contracts: {}, ki: clone(DEFAULT_KI), payments: [], settings: { payLag: 2 } }; }
+  function emptyData() { return { rules: clone(DEFAULT_RULES), contracts: {}, ki: clone(DEFAULT_KI), payments: [], settings: { payLag: 2 }, mq: [] }; }
   function dataPayload() { var o = {}; DATA_KEYS.forEach(function (k) { o[k] = B.data[k]; }); return o; }
   // reads the data file; a OneDrive file that is just syncing gets a few more tries
   async function readDataFile(dir) {
@@ -3335,6 +3353,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         if (Array.isArray(d.rules) && d.rules.length) B.data.rules = d.rules;
         if (d.contracts && typeof d.contracts === 'object') B.data.contracts = d.contracts;
         if (Array.isArray(d.payments)) B.data.payments = d.payments;
+        if (Array.isArray(d.mq)) B.data.mq = d.mq.filter(function (x) { return x && x.id; });
         if (d.settings && typeof d.settings === 'object') B.data.settings = Object.assign({ payLag: 2 }, d.settings);
         if (d.ki && Array.isArray(d.ki.tiers) && Array.isArray(d.ki.variants)) {
           B.data.ki = d.ki;
@@ -4137,6 +4156,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (S.view !== 'biz') return;
     MEMO = null;
     var ae = document.activeElement, foc = ae && ae.dataset && ae.dataset.key ? { key: ae.dataset.key, f: ae.dataset.f } : null;
+    var focMq = ae && ae.dataset && ae.dataset.mq ? { id: ae.dataset.mq, f: ae.dataset.mf } : null;
     var html;
     if (F.state !== 'ready') {
       html = '<div class="biz-top"><h1>Provision</h1></div><div class="panel pad-in"><p>Richte zuerst unter <strong>Angebote</strong> die beiden OneDrive-Ordner ein. Die Übersicht liest die Verträge aus dem Ordner für unterschriebene PDFs.</p><p style="margin-top:10px"><button type="button" class="btn primary" data-act="setupfolders">Ordner einrichten</button></p></div>';
@@ -4157,6 +4177,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else if (B.view.kind === 'month') html = viewMonth();
     else if (B.view.kind === 'reclaim') html = viewReclaim();
     else if (B.view.kind === 'install') html = viewInstall();
+    else if (B.view.kind === 'goals') html = viewGoals();
+    else if (B.view.kind === 'mq') html = viewMq();
     else html = viewOverview();
     if (B.data && !B.dataOk) html = html.replace('</nav>', '</nav>' + dataProblemBox());
     bizEl.innerHTML = html;
@@ -4168,6 +4190,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var t = bizEl.querySelector('[data-key="' + CSS.escape(foc.key) + '"]' + (foc.f ? '[data-f="' + foc.f + '"]' : ''));
       if (t) t.focus();
     }
+    if (focMq) { var tq = bizEl.querySelector('[data-mq="' + CSS.escape(focMq.id) + '"][data-mf="' + focMq.f + '"]'); if (tq) tq.focus(); }
   }
 
   function payLag() { var n = Number(B.data.settings && B.data.settings.payLag); return isNaN(n) ? 2 : n; }
@@ -4214,6 +4237,140 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function settingsOf() { return (B.data.settings = B.data.settings || {}); }
   function cutoffIso() { var s = settingsOf(); return s.cutoff !== undefined ? (s.cutoff || '') : (s.openFrom || ''); }
+  /* ---------- Ziele ---------- */
+  // new customers count in the month after the installation (installed in December -> January of the next year);
+  // MQ customers count right away (entry date). Existing-customer contracts don't count as new customers.
+  function targetsOf(y) { var t = (settingsOf().targets || {})[y]; return t || {}; }
+  function goalData(Y) {
+    var rows = []; for (var i = 0; i < 12; i++) rows.push({ nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0 });
+    var items = [], planned = [], openInst = 0;
+    B.contracts.forEach(function (c) {
+      var k = calc(c), m = k.m;
+      if (!hasProv(k) || (m.closed && !m.paymentId)) return;
+      var mrr = 0; try { mrr = mrrOf(c.parsed).mrr || 0; } catch (e) {}
+      var kind = k.existing ? 'bk' : 'nk';
+      if (m.installed && m.installedAt) {
+        var d = new Date(m.installedAt), idx = d.getFullYear() * 12 + d.getMonth() + 1;
+        if (Math.floor(idx / 12) !== Y) return;
+        var r = rows[idx % 12]; r[kind]++; r.mrr += mrr; r.prov += k.prov;
+        items.push({ idx: idx, kind: kind, c: c, k: k, mrr: mrr, prov: k.prov, date: m.installedAt });
+      } else if (!m.installed && m.plannedAt) {
+        var pd = new Date(m.plannedAt), pidx = pd.getFullYear() * 12 + pd.getMonth() + 1;
+        if (Math.floor(pidx / 12) !== Y) return;
+        if (kind === 'nk') rows[pidx % 12].plan++;
+        planned.push({ idx: pidx, kind: kind, c: c, k: k, mrr: mrr, prov: k.prov, date: m.plannedAt });
+      } else if (!m.installed && !m.billed && kind === 'nk' && afterCutoff(c)) openInst++;
+    });
+    (B.data.mq || []).forEach(function (q) {
+      var idx = monthIdx(q.date); if (idx === null || Math.floor(idx / 12) !== Y) return;
+      var r = rows[idx % 12]; r.mq++; r.mrr += q.mrr || 0; r.prov += q.prov || 0;
+      items.push({ idx: idx, kind: 'mq', q: q, mrr: q.mrr || 0, prov: q.prov || 0, date: new Date(q.date + 'T12:00:00').getTime() });
+    });
+    var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0 });
+    var pl = planned.reduce(function (a, x) { a.mrr += x.mrr; a.prov += x.prov; return a; }, { mrr: 0, prov: 0 });
+    items.sort(function (a, b) { return a.idx - b.idx || a.date - b.date; });
+    planned.sort(function (a, b) { return a.date - b.date; });
+    return { rows: rows, tot: tot, items: items, planned: planned, plannedSum: pl, openInst: openInst };
+  }
+  function goalCard(label, val, target, planVal, fmt, sub) {
+    var pctV = target ? Math.min(100, val / target * 100) : 0, pctP = target ? Math.max(0, Math.min(100 - pctV, planVal / target * 100)) : 0;
+    return '<div class="goalcard"><div class="k">' + esc(label) + '</div><div class="v">' + esc(fmt(val)) + (target ? ' <small>von ' + esc(fmt(target)) + ' · ' + Math.round(val / target * 100) + ' %</small>' : ' <small>kein Ziel eingetragen</small>') + '</div>' +
+      (target ? '<div class="bar"><i style="width:' + pctV.toFixed(1) + '%"></i><i class="plan" style="width:' + pctP.toFixed(1) + '%"></i></div>' : '') +
+      '<div class="s">' + sub + '</div></div>';
+  }
+  function viewGoals() {
+    var cy = new Date().getFullYear(), Y = B.goalYear || cy;
+    var years = new Set([cy, cy + 1]);
+    Object.keys(settingsOf().targets || {}).forEach(function (y) { if (/^\d{4}$/.test(y)) years.add(Number(y)); });
+    (B.data.mq || []).forEach(function (q) { var i = monthIdx(q.date); if (i !== null) years.add(Math.floor(i / 12)); });
+    B.contracts.forEach(function (c) { var m = B.data.contracts[c.key]; if (m && m.installedAt) years.add(new Date(m.installedAt).getFullYear() + (new Date(m.installedAt).getMonth() === 11 ? 1 : 0)); });
+    years = Array.from(years).sort(function (a, b) { return b - a; });
+    var g = goalData(Y), tg = targetsOf(Y), t = g.tot, nkSum = t.nk + t.mq;
+    var num = function (n) { return String(Math.round(n)); };
+    var now = new Date(), mNow = Y === cy ? now.getMonth() + 1 : Y < cy ? 12 : 0;
+    var h = provNav('goals');
+    h += '<div class="biz-top"><div><h1>Ziele ' + Y + '</h1><p class="sub">Neukunden zählen im Monat nach der Installation (im Dezember installiert zählt für Januar des Folgejahres). MQ-Kunden zählen sofort mit dem eingetragenen Datum. Bestandskunden zählen nicht als Neukunde, ihr MRR und ihre Provision aber schon. Verträge ohne Provision und stornierte zählen nicht.</p></div>' +
+      '<div class="biz-actions"><label class="sr" for="goalYearSel">Jahr</label><select id="goalYearSel" class="sel">' + years.map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
+      '<button type="button" class="btn" data-act="nav" data-v="settings" data-jump="goals">Ziele einstellen</button></div></div>';
+    var soll = tg.nk && mNow ? Math.round(tg.nk * mNow / 12) : 0;
+    var planNk = g.planned.filter(function (x) { return x.kind === 'nk'; }).length;
+    h += '<div class="goalcards">' +
+      goalCard('Neukunden (Stück)', nkSum, tg.nk || 0, planNk, num, esc(t.nk + ' aus Verträgen · ' + t.mq + ' MQ') + (planNk ? ' · <strong>' + planNk + ' geplant</strong>' : '') + (soll ? ' · Soll bis ' + MONTHS[mNow - 1] + ': ' + soll + (nkSum >= soll ? ' ✓' : ' (' + (soll - nkSum) + ' fehlen)') : '') + (g.openInst ? ' · ' + g.openInst + ' ohne Installationstermin <button type="button" class="linkish" data-go="install">eintragen</button>' : '')) +
+      goalCard('Neuer MRR', round2(t.mrr), tg.mrr || 0, g.plannedSum.mrr, eur, (g.plannedSum.mrr ? 'geplant + ' + esc(eur(round2(g.plannedSum.mrr))) : 'ohne Nutzerlizenzen')) +
+      goalCard('Provision', round2(t.prov), tg.prov || 0, g.plannedSum.prov, eur, (g.plannedSum.prov ? 'geplant + ' + esc(eur(round2(g.plannedSum.prov))) : 'Provision laut Regeln, ohne Faktor')) +
+      '</div>';
+    // months
+    var cum = 0;
+    h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Monat</th><th class="num">Neukunden</th><th class="num">MQ</th><th class="num">Summe</th><th class="num">Kumuliert</th>' + (tg.nk ? '<th class="num">Soll kumuliert</th>' : '') + '<th class="num">Geplant</th><th class="num">Bestandskunden</th><th class="num">MRR</th><th class="num">Provision</th></tr></thead><tbody>' +
+      g.rows.map(function (r, i) {
+        var sum = r.nk + r.mq; cum += sum; var sollC = tg.nk ? Math.round(tg.nk * (i + 1) / 12) : 0;
+        var future = Y > cy || (Y === cy && i > now.getMonth());
+        return '<tr' + (future && !sum && !r.plan ? ' class="muted"' : '') + '><td>' + MONTHS[i] + '</td><td class="num">' + (r.nk || '–') + '</td><td class="num">' + (r.mq || '–') + '</td><td class="num"><strong>' + (sum || '–') + '</strong></td><td class="num">' + (future && !sum ? '' : cum) + '</td>' +
+          (tg.nk ? '<td class="num' + (!future && cum < sollC ? ' warn-txt' : '') + '">' + sollC + '</td>' : '') +
+          '<td class="num">' + (r.plan ? '<span class="pill wait">' + r.plan + '</span>' : '–') + '</td><td class="num">' + (r.bk || '–') + '</td><td class="num">' + (r.mrr ? eur(round2(r.mrr)) : '–') + '</td><td class="num">' + (r.prov ? eur(round2(r.prov)) : '–') + '</td></tr>';
+      }).join('') +
+      '<tr class="total"><td>Summe</td><td class="num">' + t.nk + '</td><td class="num">' + t.mq + '</td><td class="num"><strong>' + nkSum + '</strong></td><td></td>' + (tg.nk ? '<td class="num">' + tg.nk + '</td>' : '') + '<td class="num">' + (t.plan || '–') + '</td><td class="num">' + (t.bk || '–') + '</td><td class="num">' + eur(round2(t.mrr)) + '</td><td class="num">' + eur(round2(t.prov)) + '</td></tr>' +
+      '</tbody></table></div></div>';
+    // lists
+    var who = function (x) {
+      if (x.kind === 'mq') return '<button type="button" class="linkish" data-go="mq">' + esc(x.q.name || 'MQ-Kunde') + '</button>' + (x.q.no ? ' ' + kdTag(x.q.no) : '');
+      return '<button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(x.c.custLabel || x.c.custName || shortLabel(x.c)) + '</button>' + (x.c.custNo ? ' ' + kdTag(x.c.custNo) : '');
+    };
+    var list = function (arr, dateLab) {
+      return '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Zählt für</th><th>Art</th><th>Kunde</th><th>' + dateLab + '</th><th class="num">MRR</th><th class="num">Provision</th></tr></thead><tbody>' +
+        arr.map(function (x) { return '<tr><td>' + esc(idxLabel(x.idx)) + '</td><td>' + (x.kind === 'nk' ? '<span class="pill okp">Neukunde</span>' : x.kind === 'mq' ? '<span class="pill">MQ</span>' : '<span class="pill">Bestandskunde</span>') + '</td><td class="wrap">' + who(x) + '</td><td>' + fmtDate(x.date) + '</td><td class="num">' + (x.mrr ? eur(round2(x.mrr)) : '–') + '</td><td class="num">' + (x.prov ? eur(round2(x.prov)) : '–') + '</td></tr>'; }).join('') +
+        '</tbody></table></div></div>';
+    };
+    if (g.items.length) h += '<h2 class="h2">Gezählt ' + Y + ' <span class="muted small">' + g.items.length + '</span></h2>' + list(g.items.slice().reverse(), 'Installiert / Datum');
+    if (g.planned.length) h += '<h2 class="h2">Geplant für ' + Y + ' <span class="muted small">' + g.planned.length + '</span></h2><p class="sub">Installationstermin eingetragen, zählt nach der Installation.</p>' + list(g.planned, 'Installation geplant');
+    if (!g.items.length && !g.planned.length) h += '<div class="panel pad-in"><p>Für ' + Y + ' zählt noch nichts. Neukunden kommen mit der Installation dazu, MQ-Kunden trägst du unter <button type="button" class="linkish" data-go="mq">MQ-Kunden</button> ein.</p></div>';
+    return h;
+  }
+
+  /* ---------- MQ-Kunden: no offer, entered by hand, count right away ---------- */
+  function mqAdd() {
+    var v = function (id) { var el = $('#' + id); return el ? el.value.trim() : ''; };
+    var name = v('mqName'), date = v('mqDate');
+    if (!name) { toast('Bitte den Kunden eintragen.'); var nf = $('#mqName'); if (nf) nf.focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein gültiges Datum eintragen.'); return; }
+    var num = function (x) { if (!x) return null; var n = parseNum(x.replace(/[^\d,.\-]/g, '')); return isNaN(n) ? NaN : round2(n); };
+    var mrr = num(v('mqMrr')), prov = num(v('mqProv'));
+    if ((mrr !== null && isNaN(mrr)) || (prov !== null && isNaN(prov))) { toast('MRR und Provision bitte als Zahl eintragen.'); return; }
+    B.data.mq = B.data.mq || [];
+    B.data.mq.push({ id: 'MQ' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: date, name: name, no: v('mqNo'), mrr: mrr, prov: prov, note: v('mqNote'), at: Date.now() });
+    B.mqForm = { date: date };   // keep the date for the next entry
+    saveData(); renderBiz();
+    var nf2 = $('#mqName'); if (nf2) nf2.focus();
+    toast('MQ-Kunde „' + name + '“ eingetragen.');
+  }
+  function viewMq() {
+    var list = (B.data.mq || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || (b.at || 0) - (a.at || 0); });
+    var cy = new Date().getFullYear(), ys = {};
+    list.forEach(function (q) { var y = String(q.date || '').slice(0, 4); ys[y] = ys[y] || { n: 0, mrr: 0, prov: 0 }; ys[y].n++; ys[y].mrr += q.mrr || 0; ys[y].prov += q.prov || 0; });
+    var f = B.mqForm || {};
+    var h = provNav('mq');
+    h += '<div class="biz-top"><div><h1>MQ-Kunden</h1><p class="sub">Kunden ohne Angebot. Sie zählen sofort mit dem eingetragenen Datum für die Ziele (Stückzahl, MRR, Provision). Enter im Formular fügt den Kunden hinzu.</p></div>' +
+      (list.length ? '<div class="biz-actions"><button type="button" class="btn" data-act="mqcsv">CSV</button></div>' : '') + '</div>';
+    h += '<div class="panel pad-in"><div class="mqform" id="mqForm">' +
+      '<label class="fld"><span>Datum</span><input id="mqDate" class="txt date-in" type="date" value="' + esc(f.date || isoToday()) + '"></label>' +
+      '<label class="fld"><span>Kunde</span><input id="mqName" class="txt" type="text" autocomplete="off" value="' + esc(f.name || '') + '"></label>' +
+      '<label class="fld"><span>Kundennr. (optional)</span><input id="mqNo" class="txt" type="text" autocomplete="off" value="' + esc(f.no || '') + '"></label>' +
+      '<label class="fld"><span>MRR (€)</span><input id="mqMrr" class="txt num-in" type="text" inputmode="decimal" value="' + esc(f.mrr || '') + '"></label>' +
+      '<label class="fld"><span>Provision (€)</span><input id="mqProv" class="txt num-in" type="text" inputmode="decimal" value="' + esc(f.prov || '') + '"></label>' +
+      '<label class="fld"><span>Notiz</span><input id="mqNote" class="txt" type="text" autocomplete="off" value="' + esc(f.note || '') + '"></label>' +
+      '<button type="button" class="btn primary" data-act="mqadd">Hinzufügen</button></div></div>';
+    var yk = Object.keys(ys).sort().reverse();
+    if (yk.length) h += '<div class="tiles">' + yk.slice(0, 4).map(function (y) { return tile('MQ ' + y, String(ys[y].n), 'MRR ' + eur(round2(ys[y].mrr)) + ' · Provision ' + eur(round2(ys[y].prov))); }).join('') + '</div>';
+    if (!list.length) h += '<div class="panel pad-in"><p>Noch keine MQ-Kunden eingetragen.</p></div>';
+    else h += '<div class="panel"><div class="tbl-wrap"><table class="tbl mqtbl"><thead><tr><th style="width:150px">Datum</th><th>Kunde</th><th style="width:130px">Kundennr.</th><th style="width:120px" class="num">MRR</th><th style="width:120px" class="num">Provision</th><th>Notiz</th><th style="width:90px"></th></tr></thead><tbody>' +
+      list.map(function (q) {
+        var inp = function (fld, val, cls, type) { return '<input class="txt' + (cls ? ' ' + cls : '') + '" type="' + (type || 'text') + '" data-mq="' + esc(q.id) + '" data-mf="' + fld + '"' + (type === 'date' ? ' data-f="mqdate"' : '') + ' value="' + esc(val === null || val === undefined ? '' : val) + '" aria-label="' + fld + '">'; };
+        return '<tr><td>' + inp('date', q.date, 'date-in', 'date') + '</td><td>' + inp('name', q.name) + '</td><td>' + inp('no', q.no) + '</td><td>' + inp('mrr', q.mrr === null || q.mrr === undefined ? '' : deNum(q.mrr), 'num-in') + '</td><td>' + inp('prov', q.prov === null || q.prov === undefined ? '' : deNum(q.prov), 'num-in') + '</td><td>' + inp('note', q.note) + '</td>' +
+          '<td><button type="button" class="btn small quiet" data-act="mqdel" data-id="' + esc(q.id) + '">Löschen</button></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+    return h;
+  }
+
   // Installation page: everything not installed yet (after the cutoff) plus the recently installed ones
   function instPending() {
     return B.contracts.filter(function (c) { var m = B.data.contracts[c.key] || {}; return !m.installed && !m.billed && !m.closed && afterCutoff(c) && !noProv(c); });
@@ -4316,7 +4473,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     try { nTodo = todoItems().length; } catch (e) { console.warn(e); }
     try { nOpen = unpaidList().filter(function (x) { return x.d.s === 'overdue'; }).length; } catch (e) {}
     var nInst = 0; try { nInst = instPending().filter(function (c) { return !plannedFuture(B.data.contracts[c.key] || {}); }).length; } catch (e) {}
-    var tabs = [['todo', 'Zu erledigen', nTodo, 'warn'], ['overview', 'Übersicht'], ['open', 'Offen', nOpen, 'warn'], ['install', 'Installation', nInst], ['payments', 'Zahlungen'], ['year', 'Jahr'], ['modules', 'Module'], ['settings', 'Einstellungen']];
+    var tabs = [['todo', 'Zu erledigen', nTodo, 'warn'], ['overview', 'Übersicht'], ['open', 'Offen', nOpen, 'warn'], ['install', 'Installation', nInst], ['payments', 'Zahlungen'], ['year', 'Jahr'], ['goals', 'Ziele'], ['mq', 'MQ-Kunden'], ['modules', 'Module'], ['settings', 'Einstellungen']];
     return '<nav class="pnav" aria-label="Provision">' + tabs.map(function (t) {
       return '<button type="button" class="tab" data-act="nav" data-v="' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] +
         (t[2] ? '<span class="cnt' + (t[3] ? ' ' + t[3] : '') + '">' + t[2] + '</span>' : '') + '</button>';
@@ -4763,16 +4920,16 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     h += '<div class="biz-top"><div><h1>Jahr ' + Y + '</h1><p class="sub">Ablauf: Vertrag › Installation › erste Abo-Abrechnung › Provision (' + lag + (lag === 1 ? ' Monat' : ' Monate') + ' nach dem Installationsmonat). Bezahlte Verträge zählen bei „Erwartet“ im Monat, in dem die Zahlung tatsächlich kam. Klick auf einen Monat öffnet den Monatsabschluss.</p></div>' +
       '<div class="biz-actions"><label class="sr" for="yYearSel">Jahr</label><select id="yYearSel" class="sel">' + years.map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn" data-act="print">Drucken</button></div></div>';
-    var pct = function (v, t) { return t ? ' · ' + Math.round(v / t * 100) + ' % von ' + (t >= 1000 ? eur(t) : eur(t)) + ' Ziel' : ''; };
     h += '<div class="tiles">' +
-      tile('Neuer MRR', eur(round2(tot.mrr)), tot.n + (tot.n === 1 ? ' Vertrag' : ' Verträge') + (prevN ? ' · Vorjahr ' + eur(round2(prevMrr)) : '') + pct(tot.mrr, tg.mrr)) +
-      tile('Provision verkauft', eur(round2(tot.prov)), (tot.n ? 'Ø ' + eur(round2(tot.prov / tot.n)) + ' pro Vertrag' : '') + (prevN ? ' · Vorjahr ' + eur(round2(prevProv)) : '') + pct(tot.prov, tg.prov)) +
+      tile('Neuer MRR', eur(round2(tot.mrr)), tot.n + (tot.n === 1 ? ' Vertrag' : ' Verträge') + ' (nach Unterschrift)' + (prevN ? ' · Vorjahr ' + eur(round2(prevMrr)) : '')) +
+      tile('Provision verkauft', eur(round2(tot.prov)), (tot.n ? 'Ø ' + eur(round2(tot.prov / tot.n)) + ' pro Vertrag' : '') + (prevN ? ' · Vorjahr ' + eur(round2(prevProv)) : '')) +
       tile('Eingegangen', eur(round2(tot.paid)), tot.pc + (tot.pc === 1 ? ' Zahlung' : ' Zahlungen') + ' · erwartet ' + eur(round2(tot.exp)) + (tot.enoF ? ' + ' + tot.enoF + ' ohne Faktor' : '')) +
       tile('Prognose', tot.fc ? '≈ ' + eur(round2(tot.fc)) : '–', 'kommt ' + (Y === cy ? 'bis Jahresende' : Y > cy ? 'in ' + Y : '') + ' noch · Ø-Faktor ' + deNum(af) + ', Installation Ø ' + mdays + ' Tage') +
       '</div>';
-    if (tg.mrr || tg.prov) {
-      var p1 = tg.mrr ? Math.min(100, Math.round(tot.mrr / tg.mrr * 100)) : Math.min(100, Math.round(tot.prov / tg.prov * 100));
-      h += '<div class="panel pad-in"><div class="goal"><span>Jahresziel ' + (tg.mrr ? 'MRR ' + eur(tg.mrr) : 'Provision ' + eur(tg.prov)) + '</span><div class="bar"><i style="width:' + p1 + '%"></i></div><strong>' + p1 + ' %</strong></div></div>';
+    if (tg.nk || tg.mrr || tg.prov) {
+      var gd = goalData(Y), gn = gd.tot.nk + gd.tot.mq, gt = tg.nk || 0;
+      var p1 = gt ? Math.min(100, Math.round(gn / gt * 100)) : tg.mrr ? Math.min(100, Math.round(gd.tot.mrr / tg.mrr * 100)) : Math.min(100, Math.round(gd.tot.prov / tg.prov * 100));
+      h += '<div class="panel pad-in"><div class="goal"><span>' + (gt ? 'Neukunden ' + gn + ' von ' + gt : tg.mrr ? 'MRR-Ziel ' + eur(tg.mrr) : 'Provisionsziel ' + eur(tg.prov)) + '</span><div class="bar"><i style="width:' + p1 + '%"></i></div><strong>' + p1 + ' %</strong> <button type="button" class="linkish" data-go="goals">Ziele</button></div></div>';
     }
     var cm = Y === cy ? new Date().getMonth() : Y < cy ? 11 : -1;
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl yeartbl"><thead><tr><th>Monat</th><th class="num">Verträge</th><th class="num">Neuer MRR</th><th class="num">Provision</th><th class="num">Erwartet</th><th class="num">Eingegangen</th><th class="num">Differenz</th><th class="num">Prognose</th></tr></thead><tbody>';
@@ -5305,18 +5462,24 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   var PAY_TOL = 2; // differences up to 2 € count as rounding
   /* settings page: rules (above) + backups and data export/import */
   function viewSettings() {
-    var h = viewRules(), cy = new Date().getFullYear(), tg = (settingsOf().targets || {})[cy] || {}, ps = partialSettings();
-    h += '<h2 class="h2">Offen, Überfällig, Ziele</h2><div class="panel pad-in setgrid">' +
+    var h = viewRules(), cy = new Date().getFullYear(), ps = partialSettings();
+    h += '<h2 class="h2">Offen und Überfällig</h2><div class="panel pad-in setgrid">' +
       '<label class="fld"><span>Stichtag: Verträge davor ausblenden (Offen, Zu erledigen)</span><input id="setCutoff" class="txt date-in" type="date" value="' + esc(cutoffIso()) + '"></label>' +
       '<label class="fld"><span>Überfällig ab … Monaten Verzug</span><input id="setOverdueTol" class="txt num-in" type="text" inputmode="numeric" value="' + overdueTol() + '"></label>' +
       '<label class="fld"><span>„Installation unklar“ nach … Wochen</span><input id="setInstallWeeks" class="txt num-in" type="text" inputmode="numeric" value="' + installWeeks() + '"></label>' +
       '<label class="fld"><span>Teilzahlung auffällig: seit … Monaten nichts</span><input id="partialMonths" class="txt num-in" type="text" inputmode="numeric" value="' + ps.months + '"></label>' +
       '<label class="fld"><span>Teilzahlung auffällig: Differenz ab … €</span><input id="partialMin" class="txt num-in" type="text" inputmode="decimal" value="' + esc(deNum(ps.min)) + '"></label>' +
-      '<label class="fld"><span>Jahresziel ' + cy + ': neuer MRR (€)</span><input id="setTargetMrr" class="txt num-in" type="text" inputmode="decimal" value="' + esc(tg.mrr ? deNum(tg.mrr) : '') + '"></label>' +
-      '<label class="fld"><span>Jahresziel ' + cy + ': Provision (€)</span><input id="setTargetProv" class="txt num-in" type="text" inputmode="decimal" value="' + esc(tg.prov ? deNum(tg.prov) : '') + '"></label>' +
       '</div><div class="panel pad-in"><div class="bulkrow"><span class="muted">Altbestand: alle Verträge vor dem Stichtag, die noch nicht bezahlt sind, auf einmal als bezahlt abhaken (Vermerk „Altbestand“).</span>' +
         '<button type="button" class="btn small" data-act="legacycut"' + (cutoffIso() ? '' : ' disabled') + '>Vor dem Stichtag abhaken</button></div></div>' +
       '<p class="sub">Überfällig zählt ab der letzten eingelesenen Abrechnung: Ist die Provision laut Ablauf so viele Monate vorher fällig gewesen und nicht gekommen, steht der Vertrag unter „Überfällig“.</p>';
+    var tys = new Set([cy, cy + 1]); Object.keys(settingsOf().targets || {}).forEach(function (y) { if (/^\d{4}$/.test(y)) tys.add(Number(y)); });
+    tys = Array.from(tys).sort();
+    h += '<h2 class="h2" id="goals">Ziele</h2><p class="sub">Neukunden zählen im Monat nach der Installation, MQ-Kunden sofort. Übersicht unter <button type="button" class="linkish" data-go="goals">Ziele</button>.</p>' +
+      '<div class="panel"><div class="tbl-wrap"><table class="tbl tgttbl"><thead><tr><th>Jahr</th><th>Neukunden (Stück)</th><th>Neuer MRR (€)</th><th>Provision (€)</th></tr></thead><tbody>' +
+      tys.map(function (y) {
+        var t2 = targetsOf(y), cell = function (f, v, int) { return '<td><input class="txt num-in tgt-in" type="text" inputmode="' + (int ? 'numeric' : 'decimal') + '" data-ty="' + y + '" data-tf="' + f + '" value="' + esc(v ? (int ? String(v) : deNum(v)) : '') + '" aria-label="' + f + ' ' + y + '"></td>'; };
+        return '<tr><td><strong>' + y + '</strong></td>' + cell('nk', t2.nk, true) + cell('mrr', t2.mrr) + cell('prov', t2.prov) + '</tr>';
+      }).join('') + '</tbody></table></div></div>';
     h += '<h2 class="h2" id="backups">Sicherungen</h2><p class="sub">Die App legt jeden Tag beim ersten Speichern eine Kopie der Datendatei in den Unterordner „' + BACKUP_DIR + '“ im Ablageordner (30 Tage, ältere eine pro Monat), außerdem vor Sammel-Aktionen wie Altbestand abhaken oder Sammel-Ausbuchen. Wiederherstellen sichert den aktuellen Stand vorher noch einmal.</p>';
     if (!B.backups) {
       h += '<div class="panel pad-in"><p class="muted">Sicherungen werden gelesen …</p></div>';
@@ -6059,6 +6222,19 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       }
       B.assignEdit = null; saveData(); renderBiz(); renderCustomers(); return;
     }
+    if (act === 'mqadd') { mqAdd(); return; }
+    if (act === 'mqdel') {
+      var mi = (B.data.mq || []).findIndex(function (x) { return x.id === b.dataset.id; }); if (mi < 0) return;
+      var gone = B.data.mq.splice(mi, 1)[0]; saveData(); renderBiz();
+      toast('„' + (gone.name || 'MQ-Kunde') + '“ gelöscht.', { ms: 7000, actionLabel: 'Rückgängig', action: function () { B.data.mq.splice(Math.min(mi, B.data.mq.length), 0, gone); saveData(); renderBiz(); } });
+      return;
+    }
+    if (act === 'mqcsv') {
+      downloadCsv([['Datum', 'Kunde', 'Kundennr', 'MRR', 'Provision', 'Notiz']].concat((B.data.mq || []).slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); }).map(function (q) {
+        return [isoToDmy(q.date), q.name || '', q.no || '', q.mrr === null || q.mrr === undefined ? '' : deNum(q.mrr), q.prov === null || q.prov === undefined ? '' : deNum(q.prov), q.note || ''];
+      })), 'MQ-Kunden_' + isoToday() + '.csv');
+      return;
+    }
     if (act === 'checkok' || act === 'checkreopen') {
       var cc = B.contracts.find(function (x) { return x.key === b.dataset.key; }); if (!cc) return;
       var cm = meta(cc);
@@ -6175,7 +6351,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       return;
     }
     if (act === 'setupfolders') { showShelf(true); return; }
-    if (act === 'nav') { var nv = b.dataset.v; if (nv === 'modules') modState(); openBiz({ kind: nv }); return; }
+    if (act === 'nav') {
+      var nv = b.dataset.v, jump = b.dataset.jump; if (nv === 'modules') modState(); openBiz({ kind: nv });
+      if (jump) setTimeout(function () { var el = document.getElementById(jump); if (el) el.scrollIntoView({ block: 'start' }); }, 50);
+      return;
+    }
     if (act === 'partialview') { openBiz({ kind: 'partial' }); return; }
     if (act === 'pickprov') { pick('prov'); return; }
     if (act === 'provperm') {
@@ -6329,6 +6509,26 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         .catch(function (err) { toast('Import fehlgeschlagen (' + (err.message || err) + ').', { ms: 6000 }); });
       return;
     }
+    if (t.id === 'goalYearSel') { B.goalYear = Number(t.value); renderBiz(); return; }
+    if (t.classList && t.classList.contains('tgt-in')) {
+      var tv = t.value.trim() === '' ? null : parseNum(String(t.value).replace(/[^\d,.\-]/g, ''));
+      if (tv !== null && (isNaN(tv) || tv < 0)) { toast('Bitte eine Zahl eingeben.'); t.value = t.defaultValue; return; }
+      var st = settingsOf(); st.targets = st.targets || {}; var ty = t.dataset.ty; st.targets[ty] = st.targets[ty] || {};
+      if (tv === null) delete st.targets[ty][t.dataset.tf]; else st.targets[ty][t.dataset.tf] = t.dataset.tf === 'nk' ? Math.round(tv) : tv;
+      saveData(); toast('Ziel ' + ty + ' gespeichert.'); return;
+    }
+    if (t.dataset && t.dataset.mq) {
+      var q = (B.data.mq || []).find(function (x) { return x.id === t.dataset.mq; }); if (!q) return;
+      var mf = t.dataset.mf, mv = t.value.trim();
+      if (mf === 'mrr' || mf === 'prov') {
+        var pv = mv === '' ? null : parseNum(mv.replace(/[^\d,.\-]/g, ''));
+        if (pv !== null && isNaN(pv)) { toast('Bitte eine Zahl eingeben.'); t.value = t.defaultValue; return; }
+        q[mf] = pv === null ? null : round2(pv);
+      } else if (mf === 'date') { if (!/^\d{4}-\d{2}-\d{2}$/.test(mv)) { t.value = t.defaultValue; return; } q.date = mv; }
+      else if (mf === 'name' && !mv) { toast('Der Kunde braucht einen Namen.'); t.value = t.defaultValue; return; }
+      else q[mf] = mv;
+      saveData(); renderBiz(); return;
+    }
     if (/^set(Cutoff|OverdueTol|InstallWeeks|TargetMrr|TargetProv)$/.test(t.id)) {
       var so = settingsOf();
       if (t.id === 'setCutoff') { so.cutoff = /^\d{4}-\d{2}-\d{2}$/.test(t.value) ? t.value : ''; }
@@ -6469,6 +6669,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (t.type === 'date' && t.dataset.dirty) setTimeout(function () { if (!t.isConnected || !t.dataset.dirty) return; t.dataset.commit = '1'; t.dispatchEvent(new Event('change', { bubbles: true })); }, 0);
   });
   bizEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#mqForm')) {
+      e.preventDefault();
+      var fm = {}; ['date', 'name', 'no', 'mrr', 'prov', 'note'].forEach(function (k) { var el = $('#mq' + k.charAt(0).toUpperCase() + k.slice(1)); fm[k] = el ? el.value : ''; });
+      B.mqForm = fm; mqAdd(); return;
+    }
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.mq) { e.preventDefault(); e.target.blur(); return; }
     // Enter in a date field of the installation list: next contract, same column
     if (e.key === 'Enter' && e.target.type === 'date' && e.target.closest('.insttbl')) {
       e.preventDefault();
