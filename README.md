@@ -113,7 +113,7 @@ Im Ordnermodus liest die App alle PDFs aus dem Ablageordner für Unterschriebene
 
 **Provision:** Der Knopf **Provision** oben öffnet den Bereich, die rote Zahl daran sind die Punkte unter *Zu erledigen*. Auf allen Provisionsseiten steht dieselbe Leiste: **Zu erledigen · Übersicht · Offen · Zahlungen · Jahr · Module · Einstellungen**, rechts das Suchfeld und „Gespeichert …“. Die Begriffe sind überall gleich: **Bezahlt** (Provision kam bzw. ist abgehakt), **Unbezahlt**, **Eingegangen** (Geld aus Abrechnungen), **Faktor fehlt**.
 
-**Suchen:** Strg+K oder „/“ springt ins Suchfeld. Gesucht wird in Kundennamen, Kundennummern, Adressen, Angebotsnummern, Rechnungsnummern und Beträgen aus Abrechnungen. Enter öffnet den ersten Treffer. Der Zurück-Knopf des Browsers bzw. der Maus springt zur vorigen Ansicht und an dieselbe Stelle.
+**Suchen:** Strg+K oder „/“ springt ins Suchfeld. Gesucht wird in Kundennamen, Kundennummern, Adressen, Angebotsnummern, Rechnungsnummern und Beträgen aus Abrechnungen. Enter öffnet den ersten Treffer. Der Zurück-Knopf des Browsers bzw. der Maus springt zur vorigen Ansicht und an dieselbe Stelle, auf der ersten Provisionsseite zurück zum Dokument (die App wird dabei nicht verlassen).
 
 **Zu erledigen:** Eine Liste mit allem, was gerade einen Blick braucht, Wichtigstes oben: überfällige Provisionen, Zahlungen ohne Vertrag, Vorschläge zum Bestätigen, errechnete Faktoren zum Bestätigen, fehlende Faktoren für bald fällige Verträge, „Installation unklar“, Datum prüfen, nicht erkannte Dateien, auffällige Teilzahlungen. Meist lässt sich der Punkt direkt in der Zeile erledigen. **später** blendet einen Punkt 14 Tage aus. Nach neuen Abrechnungen erscheint oben ein Hinweis („Neu: Abrechnung …, 5 von 7 Positionen zugeordnet“) mit **Jetzt klären**.
 
@@ -165,7 +165,7 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 **Verkaufte Module:** Reiter **Module** in der Provisionsleiste, oder in der Jahresübersicht auf einen Monatsnamen klicken. Für einen Monat: jedes Modul mit Stückzahl, Anzahl Verträge, Monatswert und Provision, darunter die Verträge des Monats mit ihren Modulen. Für **Ganzes Jahr**: eine Tabelle Modul × Monat mit den verkauften Stück. Umschaltbar zwischen *Module (monatlich)*, *Einmalig* und *Dienstleistungen*, Export als CSV. Gezählt wird nach Unterschriftsdatum. Ein KI-Bundle im Paketpreis zählt als eigenes Modul.
 
 **Einstellungen:**
-- **Stichtag:** Verträge davor werden unter *Offen* und *Zu erledigen* ausgeblendet. **Vor dem Stichtag abhaken** hakt alle alten, noch unbezahlten Verträge auf einmal als bezahlt ab (Vermerk „Altbestand“, vorher wird eine Sicherung angelegt).
+- **Stichtag:** Unbezahlte Verträge davor werden unter *Offen*, *Zu erledigen*, bei *Teilweise bezahlt*, im *Monatsabschluss* und in *Erwartet*/*Prognose* der Jahresansicht nicht mehr mitgezählt. **Vor dem Stichtag abhaken** hakt alle alten, noch unbezahlten Verträge auf einmal als bezahlt ab (Vermerk „Altbestand“, vorher wird eine Sicherung angelegt).
 - **Überfällig ab … Monaten Verzug** (Standard 1), **„Installation unklar“ nach … Wochen** (Standard 8), Schwellen für *Teilweise bezahlt*, **Jahresziel** für neuen MRR und Provision, **Ablauf bis zur Auszahlung** (Monate nach Installation).
 - Die **Regeln** für die Provisionsberechnung (siehe unten).
 - **Sicherungen** und Export/Import der Datendatei (siehe unten).
