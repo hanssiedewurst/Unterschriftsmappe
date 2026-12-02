@@ -713,7 +713,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 48</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 49</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4165,6 +4165,16 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return d.getFullYear() * 12 + d.getMonth() + payLag();
   }
   function idxLabel(i) { return MONTHS[i % 12] + ' ' + Math.floor(i / 12); }
+  // planned installation (not installed yet): expected commission month from the planned date
+  function planIdx(m) {
+    if (m.installed || !m.plannedAt) return null;
+    var d = new Date(m.plannedAt);
+    return d.getFullYear() * 12 + d.getMonth() + payLag();
+  }
+  function plannedFuture(m) { return !m.installed && m.plannedAt && isoOf(m.plannedAt) >= isoToday(); }
+  function plannedInput(c, m, cls) {
+    return '<input class="txt date-in' + (cls ? ' ' + cls : '') + '" type="date" data-key="' + esc(c.key) + '" data-f="plannedAt" value="' + esc(m.plannedAt ? isoOf(m.plannedAt) : '') + '" aria-label="Installation geplant am" title="Installation geplant am">';
+  }
   function yearOf(ms) { return new Date(ms).getFullYear(); }
   function payMonth(pp) { return String(pp.month || pp.date || '').slice(0, 7); }
   function monthLabel(ym) { var m = /^(\d{4})-(\d{2})/.exec(ym || ''); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : (ym || ''); }
@@ -4213,6 +4223,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function dueState(c, k) {
     if (!k.m.installed) {
       var weeks = (Date.now() - c.signed) / (7 * 864e5);
+      if (k.m.plannedAt) return plannedFuture(k.m) ? { s: 'notinst', weeks: Math.floor(weeks), e: planIdx(k.m), planned: true } : { s: 'unclear', weeks: Math.floor(weeks), plannedPast: k.m.plannedAt };
       return { s: weeks > installWeeks() ? 'unclear' : 'notinst', weeks: Math.floor(weeks) };
     }
     var e = expIdx(k.m), r = refIdx();
@@ -4323,7 +4334,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         var d = dueState(c, k);
         if (d.s === 'overdue' && !(m.disputedAt && Date.now() - m.disputedAt < 28 * 864e5)) add('od:' + c.key, 1, 'Überfällig seit ' + d.months + (d.months === 1 ? ' Monat' : ' Monaten') + ': ' + lab, 'Erwartet ' + idxLabel(d.e) + ' · ' + eur(estPayout(k)) + (k.payout === null ? ' (geschätzt)' : '') + (m.disputedAt ? ' · reklamiert am ' + fmtDate(m.disputedAt) : ''),
           '<button type="button" class="btn small" data-act="nav" data-v="open">Reklamieren …</button> ' + open, estPayout(k));
-        if (d.s === 'unclear') add('iu:' + c.key, 3, 'Installation unklar: ' + lab, 'Unterschrieben vor ' + d.weeks + ' Wochen, noch nicht als installiert markiert.', check(c, m, 'installed', 'Installiert') + ' <span class="muted small">installiert</span> ' + open);
+        if (d.s === 'unclear') add('iu:' + c.key + (d.plannedPast ? ':' + isoOf(d.plannedPast) : ''), 3, (d.plannedPast ? 'Installation war für ' + fmtDate(d.plannedPast) + ' geplant: ' : 'Installation unklar: ') + lab,
+          d.plannedPast ? 'Ist installiert? Häkchen setzen – sonst neues Datum eintragen.' : 'Unterschrieben vor ' + d.weeks + ' Wochen, noch nicht als installiert markiert. Häkchen setzen oder geplantes Datum eintragen.',
+          check(c, m, 'installed', 'Installiert') + ' <span class="muted small">installiert</span> ' + plannedInput(c, m, 'small') + ' ' + open);
         if (m.factor === null || m.factor === undefined) {
           var e = expIdx(m);
           if (e !== null && e <= r + 1) add('nf:' + c.key, 3, 'Faktor fehlt: ' + lab, 'Provision ' + eur(k.prov) + ', erwartet ' + idxLabel(e), factorInput(c, m));
@@ -4454,6 +4467,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function statusCell(c, k) {
     return '<td class="stcell"><label class="chk2"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (k.m.installed ? ' checked' : '') + '> installiert</label>' +
+      (!k.m.installed && k.m.plannedAt ? '<span class="muted small">geplant ' + fmtDate(k.m.plannedAt) + '</span>' : '') +
       '<label class="chk2"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="billed"' + (k.m.billed ? ' checked' : '') + '> bezahlt</label></td>';
   }
 
@@ -4483,13 +4497,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       return arr.map(function (x) {
         var c = x.c, k = x.k, e = expIdx(k.m), sel = B.rsel && B.rsel.has(c.key);
         var info = what === 'overdue' ? '<span class="pill warn">seit ' + x.d.months + (x.d.months === 1 ? ' Monat' : ' Monaten') + '</span>' + (Math.floor(r / 12) - Math.floor(e / 12) >= 2 ? ' <span class="pill warn" title="Ansprüche verjähren in der Regel nach drei Jahren zum Jahresende – kein Rechtsrat">Verjährung prüfen</span>' : '')
-          : what === 'unclear' ? '<span class="pill wait">seit ' + x.d.weeks + ' Wochen</span>' : '';
+          : what === 'unclear' ? (x.d.plannedPast ? '<span class="pill wait">geplant war ' + fmtDate(x.d.plannedPast) + '</span>' : '<span class="pill wait">seit ' + x.d.weeks + ' Wochen</span>') : '';
         var row = '<tr>' + (what === 'overdue' ? '<td class="selc"><input type="checkbox" data-rsel="' + esc(c.key) + '"' + (sel ? ' checked' : '') + ' aria-label="für Reklamation auswählen"></td>' : '') +
           '<td>' + fmtDate(c.signed) + '</td>' +
           '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || '') + '</button>' + (c.custNo ? '<br><span class="muted small">KD ' + esc(c.custNo) + '</span>' : '') + '</td>' +
           '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button> ' + statusPills(c, k) + '</td>' +
           provCells(c, k, true) +
-          '<td>' + (e !== null ? esc(idxLabel(e)) : '<span class="muted">nach Installation</span>') + (info ? '<br>' + info : '') + (x.part ? '<br><span class="muted small">' + eur(x.part) + ' schon eingegangen</span>' : '') +
+          '<td>' + (e !== null ? esc(idxLabel(e)) : planIdx(k.m) !== null && plannedFuture(k.m) ? esc(idxLabel(planIdx(k.m))) + ' <span class="muted small">(geplant)</span>' : '<span class="muted">nach Installation</span>') +
+            (!k.m.installed && (what === 'notinst' || what === 'unclear') ? '<br><span class="muted small">Installation geplant</span><br>' + plannedInput(c, k.m, 'small') : '') + (info ? '<br>' + info : '') + (x.part ? '<br><span class="muted small">' + eur(x.part) + ' schon eingegangen</span>' : '') +
             (k.m.disputedAt ? '<br><span class="muted small">reklamiert ' + fmtDate(k.m.disputedAt) + '</span>' : '') + '</td>' +
           statusCell(c, k).replace('</td>', (B.closeEdit === c.key ? '' : closeForm(c.key, 'erledigen …')) + '</td>') + '</tr>';
         if (B.closeEdit === c.key) row += '<tr class="formrow"><td colspan="' + (what === 'overdue' ? 9 : 8) + '">' + closeForm(c.key) + '</td></tr>';
@@ -4508,8 +4523,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       groups.overdue.length ? '<div class="toolbar"><button type="button" class="btn small" data-act="rselall">alle auswählen</button><button type="button" class="btn small primary" data-act="reclaim"' + (rn ? '' : ' disabled') + '>Reklamation erstellen (' + rn + ')</button></div>' : '');
     h += table('sec-due', 'Fällig mit der nächsten Abrechnung', '', groups.due, 'due');
     h += table('sec-later', 'Noch nicht fällig', '', groups.later, 'later');
-    h += table('sec-unclear', 'Installation unklar', 'Unterschrieben vor mehr als ' + installWeeks() + ' Wochen, aber nicht als installiert markiert. Ist der Kunde installiert, Häkchen setzen – sonst nachfragen.', groups.unclear, 'unclear');
-    h += table('sec-notinst', 'Noch nicht installiert', 'Die Provision kommt erst nach der Installation.', groups.notinst, 'notinst');
+    h += table('sec-unclear', 'Installation unklar', 'Unterschrieben vor mehr als ' + installWeeks() + ' Wochen oder geplantes Datum vorbei, aber nicht als installiert markiert. Ist der Kunde installiert, Häkchen setzen – sonst neues Datum eintragen.', groups.unclear, 'unclear');
+    h += table('sec-notinst', 'Noch nicht installiert', 'Die Provision kommt erst nach der Installation. Trag den geplanten Installationstermin ein, dann rechnet die App mit dem Monat (Erwartet, Prognose).', groups.notinst.slice().sort(function (a, b) { return (a.k.m.plannedAt || 9e15) - (b.k.m.plannedAt || 9e15); }), 'notinst');
     var pAlert = parts.filter(function (x) { return x.state === 'alert'; }), pWatch = parts.filter(function (x) { return x.state === 'watch'; });
     if (pAlert.length || pWatch.length) {
       h += '<h2 class="h2" id="sec-partial">Teilweise bezahlt</h2><p class="sub">Kunden, für die schon Provision kam, aber deutlich weniger als erwartet (ab ' + eur(partialSettings().min) + ' Differenz). Oben die, bei denen seit ' + partialSettings().months + ' Monaten nichts mehr kam.</p>';
@@ -4641,7 +4656,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var cy = new Date().getFullYear(), ni = nowIdx();
     var ys = new Set([cy]);
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
-    all.forEach(function (x) { ys.add(yearOf(x.c.signed)); var e = expIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
+    all.forEach(function (x) { ys.add(yearOf(x.c.signed)); var e = expIdx(x.k.m); if (e === null) e = planIdx(x.k.m); if (e !== null) ys.add(Math.floor(e / 12)); });
     (B.data.payments || []).forEach(function (pp) { var y = Number(payMonth(pp).slice(0, 4)); if (y) ys.add(y); });
     var years = Array.from(ys).sort(function (a, b) { return b - a; });
     if (!B.yYear || years.indexOf(B.yYear) < 0) B.yYear = cy;
@@ -4661,6 +4676,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       // forecast for the coming months: unpaid contracts, not yet installed ones with the usual installation time
       if (!k.m.billed) {
         var fe = e;
+        if (fe === null) fe = planIdx(k.m);
         if (fe === null) { var inst = new Date(Math.max(x.c.signed + mdays * 864e5, Date.now())); fe = inst.getFullYear() * 12 + inst.getMonth() + lag; }
         if (fe < ni) fe = ni;
         if (Math.floor(fe / 12) === Y) { var r3 = rows[fe % 12]; r3.fc += round2(estPayout(k) - partPaid(x.c.key)); r3.fcn++; }
@@ -4762,11 +4778,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
 
   /* ---------- change log per contract ---------- */
-  var LOG_FIELDS = { factor: 'Faktor', installed: 'Installiert', billed: 'Bezahlt', provOverride: 'Provision manuell', mode: 'Berechnung', closed: 'Erledigt', signedAt: 'Unterschriftsdatum', paymentId: 'Zahlung', note: 'Notiz', existing: 'Bestandskunde' };
+  var LOG_FIELDS = { factor: 'Faktor', installed: 'Installiert', billed: 'Bezahlt', provOverride: 'Provision manuell', mode: 'Berechnung', closed: 'Erledigt', signedAt: 'Unterschriftsdatum', plannedAt: 'Installation geplant', paymentId: 'Zahlung', note: 'Notiz', existing: 'Bestandskunde' };
   function logVal(f, v) {
     if (v === null || v === undefined || v === '' || v === false) return '–';
     if (v === true) return 'ja';
-    if (f === 'signedAt' || f === 'installedAt') return fmtDate(v);
+    if (f === 'signedAt' || f === 'installedAt' || f === 'plannedAt') return fmtDate(v);
     if (f === 'factor') return deNum(v);
     if (f === 'provOverride') return eur(v);
     if (f === 'closed') return v.reason || 'ja';
@@ -5002,7 +5018,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<div class="stat"><span class="k">Status</span>' +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (k.m.installed ? ' checked' : '') + '> Installiert</label>' +
         (k.m.installed ? '<label class="sr" for="ia-' + esc(c.key) + '">Installiert am</label><input id="ia-' + esc(c.key) + '" class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="installedAt" value="' + esc(k.m.installedAt ? isoOf(k.m.installedAt) : '') + '">' +
-          (expIdx(k.m) !== null ? '<span class="s">Provision erwartet ' + esc(idxLabel(expIdx(k.m))) + '</span>' : '') : '') +
+          (expIdx(k.m) !== null ? '<span class="s">Provision erwartet ' + esc(idxLabel(expIdx(k.m))) + '</span>' : '') :
+          '<label class="fld" style="margin-top:4px"><span class="s">Installation geplant am</span>' + plannedInput(c, k.m) + '</label>' +
+          (k.m.plannedAt ? '<span class="s">' + (plannedFuture(k.m) ? 'Provision erwartet ' + esc(idxLabel(planIdx(k.m))) + ' (geplant)' : 'Termin ist vorbei – installiert? Häkchen setzen.') + '</span>' : '')) +
         '<label class="chk"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="billed"' + (k.m.billed ? ' checked' : '') + '> Bezahlt' + (k.m.billedAt ? ' <span class="muted">' + fmtDate(k.m.billedAt) + '</span>' : '') + '</label>' +
           (k.m.billed && stmtOf(k.m) ? '<span class="s">laut Provisionsabrechnung ' + esc(stmtOf(k.m).no || stmtOf(k.m).file) + '</span>' : '') +
           (k.m.closed ? closedNote(c, k.m) : hasProv(k) && (!k.m.billed || stmtOf(k.m)) ? '<span class="s">' + closeForm(c.key, k.m.billed ? 'Rest als erledigt markieren …' : 'ohne Zahlung erledigen …') + '</span>' : '') + '</div>' +
@@ -6310,11 +6328,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       applyManualNumbers(); toast('Unterschriftsdatum auf ' + fmtDate(ns) + ' geändert.');
     } else if (f === 'installedAt') {
       if (!t.value) { t.value = m.installedAt ? isoOf(m.installedAt) : ''; return; }
-      m.installedAt = new Date(t.value + 'T12:00:00').getTime(); m.installed = true;
+      if (t.value > isoToday()) {   // a date in the future is a planned installation
+        m.installed = false; m.installedAt = null; m.plannedAt = new Date(t.value + 'T12:00:00').getTime();
+        toast('Datum liegt in der Zukunft – als geplante Installation am ' + fmtDate(m.plannedAt) + ' eingetragen.', { ms: 5000 });
+      } else { m.installedAt = new Date(t.value + 'T12:00:00').getTime(); m.installed = true; delete m.plannedAt; }
+    } else if (f === 'plannedAt') {
+      if (!t.value) delete m.plannedAt;
+      else if (!/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { t.value = m.plannedAt ? isoOf(m.plannedAt) : ''; return; }
+      else m.plannedAt = new Date(t.value + 'T12:00:00').getTime();
     } else if (f === 'existing') {
       m.existing = t.checked;
     } else if (f === 'installed' || f === 'billed') {
       m[f] = t.checked; m[f + 'At'] = t.checked ? Date.now() : null;
+      // ticked after a planned date that has passed: the planned day is the installation day
+      if (f === 'installed' && t.checked && m.plannedAt) { if (m.plannedAt <= Date.now()) m.installedAt = m.plannedAt; delete m.plannedAt; }
       if (f === 'billed' && !t.checked) {
         delete m.legacy; delete m.closed; delete m.closedBilled;
         if (m.paymentId) { var wasSt = stmtOf(m); unbookKeys([c.key]); if (wasSt) toast('Zuordnung zur Abrechnung ' + (wasSt.no || wasSt.file) + ' gelöst – die Zeilen sind wieder offen.', { ms: 5000 }); }
@@ -6385,12 +6412,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
   });
   function exportCsv() {
-    var rows = [['Unterschrieben', 'Kunde', 'Kundennr', 'Angebot', 'Provision', 'Faktor', 'Auszahlung', 'Installiert', 'Bezahlt', 'Erledigt ohne Zahlung', 'Bestandskunde', 'MRR', 'Laufzeit', 'Module', 'Notiz', 'Datei']];
+    var rows = [['Unterschrieben', 'Kunde', 'Kundennr', 'Angebot', 'Provision', 'Faktor', 'Auszahlung', 'Installiert', 'Installiert am / geplant', 'Bezahlt', 'Erledigt ohne Zahlung', 'Bestandskunde', 'MRR', 'Laufzeit', 'Module', 'Notiz', 'Datei']];
     var num = function (n) { return n === null || n === undefined ? '' : n.toFixed(2).replace('.', ','); };
     B.contracts.slice().sort(function (a, b) { return a.signed - b.signed; }).forEach(function (c) {
       var k = calc(c);
       rows.push([fmtDate(c.signed), c.custLabel || c.custName, c.custNo, c.offerNo, num(k.prov), k.m.factor === null || k.m.factor === undefined ? '' : deNum(k.m.factor),
-                 num(k.payout), k.m.installed ? 'ja' : 'nein', k.m.billed ? 'ja' : 'nein', k.m.closed ? k.m.closed.reason : '', k.existing ? 'ja' : 'nein',
+                 num(k.payout), k.m.installed ? 'ja' : 'nein', k.m.installed ? (k.m.installedAt ? fmtDate(k.m.installedAt) : '') : (k.m.plannedAt ? 'geplant ' + fmtDate(k.m.plannedAt) : ''), k.m.billed ? 'ja' : 'nein', k.m.closed ? k.m.closed.reason : '', k.existing ? 'ja' : 'nein',
                  (function () { try { return num(mrrOf(c.parsed).mrr); } catch (e) { return ''; } })(), (c.parsed && c.parsed.term) || '',
                  ((c.parsed && c.parsed.items) || []).filter(function (x) { return x.section === 'monthly' && (x.total || 0) > 0; }).map(function (x) { return x.name; }).join(', '),
                  k.m.note || '', c.file.name]);
