@@ -485,6 +485,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 .lagfld { flex-direction: row; align-items: center; gap: 12px; }
 .stat .date-in { margin-top: 6px; }
 .txt.date-in { width: 150px; }
+.kd { white-space: nowrap; }
+.kdcopy { border: 0; background: none; padding: 0 3px; margin-left: 2px; cursor: pointer; color: var(--muted); font: inherit; line-height: 1; border-radius: 4px; vertical-align: baseline; }
+.kdcopy:hover, .kdcopy:focus-visible { color: var(--accent); background: var(--accent-soft); }
+.kdcopy svg { width: 12px; height: 12px; vertical-align: -1px; }
+.kdcopy.done { color: var(--ok); }
+.insttbl td { vertical-align: middle; }
+.insttbl .txt.date-in { width: 136px; }
+.insttbl tr.donerow td { background: var(--ok-wash); }
 .chk.existing { margin-top: 10px; font-size: 14px; }
 .chk input { width: 19px; height: 19px; accent-color: var(--accent); margin: 0; }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; vertical-align: middle; background: var(--surface-2); color: var(--muted); }
@@ -713,7 +721,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 49</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 50</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4053,7 +4061,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         else { history.replaceState({ home: 1 }, ''); history.pushState({ biz: view }, ''); }
       } catch (e) {}
     }
-    B.view = view;
+    B.view = view; B.instSnap = null;
     if (view.kind === 'contract' || view.kind === 'customer') {
       var c = B.contracts.find(function (x) { return x.key === view.key || x.custKey === view.key; });
       if (c) { B.open.add('c:' + c.custKey); if (view.kind === 'contract') B.open.add('v:' + c.key); }
@@ -4145,6 +4153,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else if (B.view.kind === 'stmt') html = viewStmt();
     else if (B.view.kind === 'month') html = viewMonth();
     else if (B.view.kind === 'reclaim') html = viewReclaim();
+    else if (B.view.kind === 'install') html = viewInstall();
     else html = viewOverview();
     if (B.data && !B.dataOk) html = html.replace('</nav>', '</nav>' + dataProblemBox());
     bizEl.innerHTML = html;
@@ -4190,6 +4199,48 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function settingsOf() { return (B.data.settings = B.data.settings || {}); }
   function cutoffIso() { var s = settingsOf(); return s.cutoff !== undefined ? (s.cutoff || '') : (s.openFrom || ''); }
+  // Installation page: everything not installed yet (after the cutoff) plus the recently installed ones
+  function instPending() {
+    return B.contracts.filter(function (c) { var m = B.data.contracts[c.key] || {}; return !m.installed && !m.billed && !m.closed && afterCutoff(c); });
+  }
+  function viewInstall() {
+    var now = Date.now();
+    if (!B.instSnap) {   // order is fixed while the page is open, so rows don't jump while typing
+      var pend = instPending().slice().sort(function (a, b) {
+        var pa = (B.data.contracts[a.key] || {}).plannedAt || 0, pb = (B.data.contracts[b.key] || {}).plannedAt || 0;
+        if (!pa !== !pb) return pa ? 1 : -1;
+        return pa ? pa - pb : a.signed - b.signed;
+      });
+      var rec = B.contracts.filter(function (c) { var m = B.data.contracts[c.key] || {}; return m.installed && m.installedAt && now - m.installedAt < 120 * 864e5; })
+        .sort(function (a, b) { return B.data.contracts[b.key].installedAt - B.data.contracts[a.key].installedAt; });
+      B.instSnap = { pending: pend.map(function (c) { return c.key; }), recent: rec.map(function (c) { return c.key; }) };
+    }
+    var byKey = new Map(B.contracts.map(function (c) { return [c.key, c]; }));
+    var hidden = B.contracts.filter(function (c) { var m = B.data.contracts[c.key] || {}; return !m.installed && !m.billed && !m.closed && !afterCutoff(c); }).length;
+    var row = function (key, pend) {
+      var c = byKey.get(key); if (!c) return '';
+      var k = calc(c), m = k.m, e = expIdx(m); if (e === null) e = planIdx(m);
+      return '<tr' + (pend && m.installed ? ' class="donerow"' : '') + '><td>' + fmtDate(c.signed) + '</td>' +
+        '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || 'Kunde nicht erkannt') + '</button>' + (c.custNo ? '<br>' + kdTag(c.custNo) : '') + '</td>' +
+        '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button></td>' +
+        '<td class="num">' + (hasProv(k) ? eur(k.prov) : '<span class="muted">–</span>') + '</td>' +
+        (pend ? '<td>' + (m.installed ? '<span class="muted small">–</span>' : plannedInput(c, m)) + '</td>' : '') +
+        '<td><label class="chk2"><input type="checkbox" data-key="' + esc(c.key) + '" data-f="installed"' + (m.installed ? ' checked' : '') + ' aria-label="installiert"> ja</label></td>' +
+        '<td><input class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="installedAt" value="' + esc(m.installed && m.installedAt ? isoOf(m.installedAt) : '') + '" aria-label="Installiert am"></td>' +
+        '<td>' + (e !== null ? esc(idxLabel(e)) + (m.installed ? '' : ' <span class="muted small">(geplant)</span>') : '<span class="muted">–</span>') + '</td></tr>';
+    };
+    var pendRows = B.instSnap.pending.map(function (key) { return row(key, true); }).join('');
+    var recRows = B.instSnap.recent.map(function (key) { return row(key, false); }).join('');
+    var h = provNav('install');
+    h += '<div class="biz-top"><div><h1>Installation</h1><p class="sub">Termine und Installationsdaten in einer Liste. <strong>Geplant am</strong> für den Termin, <strong>Installiert am</strong> (oder das Häkchen), wenn es erledigt ist. Enter springt zum nächsten Vertrag. Ein Datum in der Zukunft bei „Installiert am“ wird als Termin eingetragen.</p></div></div>';
+    h += '<h2 class="h2">Noch nicht installiert <span class="muted small">' + B.instSnap.pending.length + '</span></h2>' +
+      (hidden ? '<p class="sub">' + hidden + (hidden === 1 ? ' Vertrag' : ' Verträge') + ' vor dem Stichtag ' + isoToDmy(cutoffIso()) + ' ausgeblendet.</p>' : '');
+    h += B.instSnap.pending.length ? '<div class="panel"><div class="tbl-wrap"><table class="tbl insttbl"><thead><tr><th>Unterschrieben</th><th>Kunde</th><th>Angebot</th><th class="num">Provision</th><th>Geplant am</th><th>Installiert</th><th>Installiert am</th><th>Prov. erwartet</th></tr></thead><tbody>' + pendRows + '</tbody></table></div></div>'
+      : '<div class="panel pad-in"><p>Alle Verträge sind installiert.</p></div>';
+    if (recRows) h += '<h2 class="h2">Zuletzt installiert <span class="muted small">letzte 4 Monate</span></h2><p class="sub">Zum Korrigieren des Datums.</p>' +
+      '<div class="panel"><div class="tbl-wrap"><table class="tbl insttbl"><thead><tr><th>Unterschrieben</th><th>Kunde</th><th>Angebot</th><th class="num">Provision</th><th>Installiert</th><th>Installiert am</th><th>Prov. erwartet</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div>';
+    return h;
+  }
   function afterCutoff(c) { var co = cutoffIso(); return !co || isoOf(c.signed) >= co; }
   function overdueTol() { var n = Number(settingsOf().overdueTol); return isNaN(n) || settingsOf().overdueTol === undefined ? 1 : n; }
   function installWeeks() { var n = Number(settingsOf().installWeeks); return isNaN(n) || !settingsOf().installWeeks ? 8 : n; }
@@ -4249,7 +4300,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var nTodo = 0, nOpen = 0;
     try { nTodo = todoItems().length; } catch (e) { console.warn(e); }
     try { nOpen = unpaidList().filter(function (x) { return x.d.s === 'overdue'; }).length; } catch (e) {}
-    var tabs = [['todo', 'Zu erledigen', nTodo, 'warn'], ['overview', 'Übersicht'], ['open', 'Offen', nOpen, 'warn'], ['payments', 'Zahlungen'], ['year', 'Jahr'], ['modules', 'Module'], ['settings', 'Einstellungen']];
+    var nInst = 0; try { nInst = instPending().filter(function (c) { return !plannedFuture(B.data.contracts[c.key] || {}); }).length; } catch (e) {}
+    var tabs = [['todo', 'Zu erledigen', nTodo, 'warn'], ['overview', 'Übersicht'], ['open', 'Offen', nOpen, 'warn'], ['install', 'Installation', nInst], ['payments', 'Zahlungen'], ['year', 'Jahr'], ['modules', 'Module'], ['settings', 'Einstellungen']];
     return '<nav class="pnav" aria-label="Provision">' + tabs.map(function (t) {
       return '<button type="button" class="tab" data-act="nav" data-v="' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] +
         (t[2] ? '<span class="cnt' + (t[3] ? ' ' + t[3] : '') + '">' + t[2] + '</span>' : '') + '</button>';
@@ -4500,7 +4552,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           : what === 'unclear' ? (x.d.plannedPast ? '<span class="pill wait">geplant war ' + fmtDate(x.d.plannedPast) + '</span>' : '<span class="pill wait">seit ' + x.d.weeks + ' Wochen</span>') : '';
         var row = '<tr>' + (what === 'overdue' ? '<td class="selc"><input type="checkbox" data-rsel="' + esc(c.key) + '"' + (sel ? ' checked' : '') + ' aria-label="für Reklamation auswählen"></td>' : '') +
           '<td>' + fmtDate(c.signed) + '</td>' +
-          '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || '') + '</button>' + (c.custNo ? '<br><span class="muted small">KD ' + esc(c.custNo) + '</span>' : '') + '</td>' +
+          '<td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || '') + '</button>' + (c.custNo ? '<br>' + kdTag(c.custNo) + '' : '') + '</td>' +
           '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button> ' + statusPills(c, k) + '</td>' +
           provCells(c, k, true) +
           '<td>' + (e !== null ? esc(idxLabel(e)) : planIdx(k.m) !== null && plannedFuture(k.m) ? esc(idxLabel(planIdx(k.m))) + ' <span class="muted small">(geplant)</span>' : '<span class="muted">nach Installation</span>') +
@@ -4524,7 +4576,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     h += table('sec-due', 'Fällig mit der nächsten Abrechnung', '', groups.due, 'due');
     h += table('sec-later', 'Noch nicht fällig', '', groups.later, 'later');
     h += table('sec-unclear', 'Installation unklar', 'Unterschrieben vor mehr als ' + installWeeks() + ' Wochen oder geplantes Datum vorbei, aber nicht als installiert markiert. Ist der Kunde installiert, Häkchen setzen – sonst neues Datum eintragen.', groups.unclear, 'unclear');
-    h += table('sec-notinst', 'Noch nicht installiert', 'Die Provision kommt erst nach der Installation. Trag den geplanten Installationstermin ein, dann rechnet die App mit dem Monat (Erwartet, Prognose).', groups.notinst.slice().sort(function (a, b) { return (a.k.m.plannedAt || 9e15) - (b.k.m.plannedAt || 9e15); }), 'notinst');
+    h += table('sec-notinst', 'Noch nicht installiert', 'Die Provision kommt erst nach der Installation. Trag den geplanten Installationstermin ein, dann rechnet die App mit dem Monat (Erwartet, Prognose). Alle Termine in einer Liste: <button type="button" class="linkish" data-go="install">Installation</button>.', groups.notinst.slice().sort(function (a, b) { return (a.k.m.plannedAt || 9e15) - (b.k.m.plannedAt || 9e15); }), 'notinst');
     var pAlert = parts.filter(function (x) { return x.state === 'alert'; }), pWatch = parts.filter(function (x) { return x.state === 'watch'; });
     if (pAlert.length || pWatch.length) {
       h += '<h2 class="h2" id="sec-partial">Teilweise bezahlt</h2><p class="sub">Kunden, für die schon Provision kam, aber deutlich weniger als erwartet (ab ' + eur(partialSettings().min) + ' Differenz). Oben die, bei denen seit ' + partialSettings().months + ' Monaten nichts mehr kam.</p>';
@@ -4537,7 +4589,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         return arr.map(function (u) {
           var g = B.contracts.find(function (c) { return c.custNo === u.l.custNo; });
           return '<tr><td><button type="button" class="linkish" data-go="stmt:' + esc(u.pp.id) + '">' + esc(u.pp.stmt.no || u.pp.stmt.file) + '</button><br><span class="muted small">' + esc(isoToDmy(u.pp.stmt.date || u.pp.date)) + '</span></td>' +
-            '<td class="wrap">' + (g ? '<button type="button" class="linkish" data-go="customer:' + esc(g.custKey) + '">' + esc(g.custLabel || u.l.name) + '</button>' : esc(u.l.name)) + '<br><span class="muted small">KD ' + esc(u.l.custNo) + '</span></td>' +
+            '<td class="wrap">' + (g ? '<button type="button" class="linkish" data-go="customer:' + esc(g.custKey) + '">' + esc(g.custLabel || u.l.name) + '</button>' : esc(u.l.name)) + '<br>' + kdTag(u.l.custNo) + '</td>' +
             '<td>' + esc(u.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(u.l.invDate)) + '</span></td><td class="num">' + eur(u.l.prov) + '</td><td class="wrap">' + otherCell(u.pp, u.l).replace(/<span class="pill warn">nicht zugeordnet<\/span> /, '') + '</td></tr>';
         }).join('');
       };
@@ -4561,7 +4613,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (B.otherShow) {
         h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Abrechnung</th><th>Kunde</th><th>Rechnung</th><th class="num">Provision</th><th></th></tr></thead><tbody>' +
           others.map(function (o) {
-            return '<tr><td>' + esc(o.pp.stmt.no || o.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(o.pp.stmt.date || o.pp.date)) + '</span></td><td class="wrap">' + esc(o.l.name) + '<br><span class="muted small">KD ' + esc(o.l.custNo) + '</span></td>' +
+            return '<tr><td>' + esc(o.pp.stmt.no || o.pp.stmt.file) + '<br><span class="muted small">' + esc(isoToDmy(o.pp.stmt.date || o.pp.date)) + '</span></td><td class="wrap">' + esc(o.l.name) + '<br>' + kdTag(o.l.custNo) + '</td>' +
               '<td>' + esc(o.l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(o.l.invDate)) + '</span></td><td class="num">' + eur(o.l.prov) + '</td><td>' + otherCell(o.pp, o.l) + '</td></tr>';
           }).join('') + '</tbody></table></div></div>';
       }
@@ -4594,7 +4646,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<div class="biz-actions"><button type="button" class="btn primary" data-act="reclaimcopy">Text kopieren + Mail öffnen</button><button type="button" class="btn" data-act="reclaimcsv">CSV</button><button type="button" class="btn" data-act="print">Drucken / PDF</button></div></div>';
     h += '<div class="panel pad-in"><pre class="reclaimtxt">' + esc(reclaimText(rows)) + '</pre></div>';
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Kunde</th><th>Angebot</th><th>Unterschrieben</th><th>Installiert</th><th>Erwartet</th><th class="num">Provision</th><th class="num">Faktor</th><th class="num">Auszahlung</th><th class="num">Eingegangen</th></tr></thead><tbody>' +
-      rows.map(function (r) { return '<tr><td class="wrap">' + esc(r.kunde) + (r.kd ? '<br><span class="muted small">KD ' + esc(r.kd) + '</span>' : '') + '</td><td>' + esc(r.angebot) + '</td><td>' + esc(r.unterschrieben) + '</td><td>' + esc(r.installiert || '–') + '</td><td>' + esc(r.erwartet || '–') + '</td><td class="num">' + eur(r.provision) + '</td><td class="num">' + esc(r.faktor || '–') + '</td><td class="num">' + (r.auszahlung === null ? '–' : eur(r.auszahlung)) + '</td><td class="num">' + eur(r.eingegangen) + '</td></tr>'; }).join('') +
+      rows.map(function (r) { return '<tr><td class="wrap">' + esc(r.kunde) + (r.kd ? '<br>' + kdTag(r.kd) + '' : '') + '</td><td>' + esc(r.angebot) + '</td><td>' + esc(r.unterschrieben) + '</td><td>' + esc(r.installiert || '–') + '</td><td>' + esc(r.erwartet || '–') + '</td><td class="num">' + eur(r.provision) + '</td><td class="num">' + esc(r.faktor || '–') + '</td><td class="num">' + (r.auszahlung === null ? '–' : eur(r.auszahlung)) + '</td><td class="num">' + eur(r.eingegangen) + '</td></tr>'; }).join('') +
       '</tbody></table></div></div>';
     h += '<div class="panel pad-in"><button type="button" class="btn small" data-act="reclaimmark">Als reklamiert vermerken (heute)</button> <span class="muted small">Die Verträge tauchen dann 4 Wochen lang nicht unter „Zu erledigen“ auf.</span></div>';
     return h;
@@ -4645,7 +4697,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         }).join(' + ') + (l.partial ? ' <span class="pill">in Teilen</span>' : '') +
           ' <button type="button" class="linkish small" data-act="lineunbook" data-pp="' + esc(pp.id) + '" data-i="' + st.lines.indexOf(l) + '">Zuordnung lösen</button>';
       } else cell = otherCell(pp, l);
-      h += '<tr><td class="wrap">' + esc(l.name || '') + '<br><span class="muted small">KD ' + esc(l.custNo) + '</span></td><td>' + esc(l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(l.invDate)) + '</span></td>' +
+      h += '<tr><td class="wrap">' + esc(l.name || '') + '<br>' + kdTag(l.custNo) + '</td><td>' + esc(l.invoice) + '<br><span class="muted small">' + esc(isoToDmy(l.invDate)) + '</span></td>' +
         '<td class="num">' + eur(l.prov) + '</td><td class="wrap">' + cell + '</td></tr>';
     });
     return h + '</tbody></table></div></div>';
@@ -4771,7 +4823,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (came.length) h += '<h2 class="h2">Gekommen</h2>' + tbl(came);
     if (extra.length) h += '<h2 class="h2">Zusätzlich gekommen</h2><p class="sub">Bezahlt in diesem Monat, aber für einen anderen Monat erwartet. Kommt das oft vor, passt vielleicht „Ablauf bis zur Auszahlung“ in den Einstellungen nicht.</p>' + tbl(extra);
     if (unmatched.length) h += '<h2 class="h2">Ohne Zuordnung</h2><div class="panel"><div class="tbl-wrap"><table class="tbl"><tbody>' + unmatched.map(function (u) {
-      return '<tr><td class="wrap">' + esc(u.l.name) + '<br><span class="muted small">KD ' + esc(u.l.custNo) + '</span></td><td>' + esc(u.l.invoice) + '</td><td class="num">' + eur(u.l.prov) + '</td><td class="wrap">' + otherCell(u.pp, u.l) + '</td></tr>';
+      return '<tr><td class="wrap">' + esc(u.l.name) + '<br>' + kdTag(u.l.custNo) + '</td><td>' + esc(u.l.invoice) + '</td><td class="num">' + eur(u.l.prov) + '</td><td class="wrap">' + otherCell(u.pp, u.l) + '</td></tr>';
     }).join('') + '</tbody></table></div></div>';
     if (!expected.length && !paysM.length) h += '<div class="panel pad-in"><p>Für diesen Monat war nichts erwartet und nichts ist eingegangen.</p></div>';
     return h;
@@ -4968,7 +5020,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function contractRow(c, k) {
     return '<tr>' + (B.bulk ? '<td class="selc"><input type="checkbox" data-sel="' + esc(c.key) + '"' + (B.sel.has(c.key) ? ' checked' : '') + ' aria-label="auswählen"></td>' : '') + '<td>' + fmtDate(c.signed) + '</td>' +
-      '<td class="wrap brk"><button type="button" class="linkish strong" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || 'Kunde nicht erkannt') + '</button>' + (c.custNo ? ' <span class="muted small">KD ' + esc(c.custNo) + '</span>' : '') +
+      '<td class="wrap brk"><button type="button" class="linkish strong" data-go="customer:' + esc(c.custKey) + '">' + esc(c.custLabel || c.custName || 'Kunde nicht erkannt') + '</button>' + (c.custNo ? ' ' + kdTag(c.custNo) + '' : '') +
         '<br><button type="button" class="linkish small" data-go="contract:' + esc(c.key) + '">' + esc(shortLabel(c)) + '</button> ' + statusPills(c, k) + '</td>' +
       provCells(c, k) +
       statusCell(c, k) + '</tr>';
@@ -5033,8 +5085,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
     h += '<div class="panel"><div class="facts">' +
       fact('Kunde', cname) +
-      fact('Kundennummer', c.custNo ? c.custNo + (c.custNoSource === 'offer' ? ' (aus der Angebotsnummer)' : c.custNoSource === 'manual' ? ' (von Hand eingetragen)' : '') +
-        (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo ? ' – Achtung: laut Angebotsnummer ' + c.noFromOffer : '') : '–') +
+      '<div class="fact"><span class="k">Kundennummer</span><span class="v">' + (c.custNo ? esc(c.custNo) + '<button type="button" class="kdcopy" data-act="copy" data-text="' + esc(c.custNo) + '" title="Kundennummer kopieren" aria-label="Kundennummer kopieren">' + COPY_ICON + '</button>' + esc((c.custNoSource === 'offer' ? ' (aus der Angebotsnummer)' : c.custNoSource === 'manual' ? ' (von Hand eingetragen)' : '') +
+        (c.custNoSource === 'pdf' && c.noFromOffer && c.noFromOffer !== c.custNo ? ' – Achtung: laut Angebotsnummer ' + c.noFromOffer : '')) : '–') + '</span></div>' +
       fact('Adresse', c.address.join(', ') || '–') +
       fact('Angebotsdatum', p.offerDate || '–') +
       '<div class="fact"><label class="k" for="sa-' + esc(c.key) + '">Unterschrieben</label><input id="sa-' + esc(c.key) + '" class="txt date-in" type="date" data-key="' + esc(c.key) + '" data-f="signedAt" value="' + esc(isoOf(c.signed)) + '">' +
@@ -5103,6 +5155,12 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (e.signed) b.appendChild(el('span', 'si-badge', 'unterschrieben'));
       li.appendChild(b); ul.appendChild(li);
     });
+  }
+  var COPY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11V3a1 1 0 0 1 1-1h7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  // customer number with a small copy button (everywhere a KD number is shown)
+  function kdTag(no) {
+    if (!no) return '';
+    return '<span class="kd muted small">KD ' + esc(no) + '<button type="button" class="kdcopy" data-act="copy" data-text="' + esc(no) + '" title="Kundennummer kopieren" aria-label="Kundennummer ' + esc(no) + ' kopieren">' + COPY_ICON + '</button></span>';
   }
   function fact(k, v) { return '<div class="fact"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>'; }
 
@@ -5790,7 +5848,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         (x.k.m.billed ? ' <span class="pill okp">bezahlt</span>' : '');
     }).join('<br>');
     var pct = r.soll > 0 ? Math.round(r.ist / r.soll * 100) : 0;
-    return '<tr><td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(r.g.key) + '">' + esc(r.g.name || ('KD ' + r.g.no)) + '</button><br><span class="muted small">KD ' + esc(r.g.no) + '</span></td>' +
+    return '<tr><td class="wrap"><button type="button" class="linkish" data-go="customer:' + esc(r.g.key) + '">' + esc(r.g.name || ('KD ' + r.g.no)) + '</button><br>' + kdTag(r.g.no) + '</td>' +
       '<td class="num">' + eur(r.soll) + (r.est ? '<br><span class="muted small">' + r.est + ' ohne Faktor, mit 1,0 geschätzt</span>' : '') + '</td>' +
       '<td class="num">' + eur(r.ist) + '<br><span class="muted small">' + pct + ' %</span></td>' +
       '<td class="num"><strong>' + eur(r.diff) + '</strong></td>' +
@@ -5823,7 +5881,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 
   function payRow(x, factor) {
     var f = x.known ? x.k.m.factor : factor, out = x.known ? x.k.payout : round2(x.k.prov * factor);
-    return '<tr><td>' + fmtDate(x.c.signed) + '</td><td class="wrap">' + esc(x.c.custLabel || x.c.custName || '') + (x.c.custNo ? '<br><span class="muted small">KD ' + esc(x.c.custNo) + '</span>' : '') + '</td>' +
+    return '<tr><td>' + fmtDate(x.c.signed) + '</td><td class="wrap">' + esc(x.c.custLabel || x.c.custName || '') + (x.c.custNo ? '<br>' + kdTag(x.c.custNo) + '' : '') + '</td>' +
       '<td class="wrap brk"><button type="button" class="linkish" data-go="contract:' + esc(x.c.key) + '">' + esc(shortLabel(x.c)) + '</button>' +
       (x.k.m.installed ? (expIdx(x.k.m) !== null ? ' <span class="muted small">erwartet ' + esc(idxLabel(expIdx(x.k.m))) + '</span>' : '') : ' <span class="pill wait">nicht installiert</span>') + '</td>' +
       '<td class="num">' + eur(x.k.prov) + '</td><td class="num">' + (x.known ? deNum(f) : '<span class="pill wait">wäre ' + deNum(f) + '</span>') + '</td><td class="num">' + eur(out) + '</td></tr>';
@@ -6154,9 +6212,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
     if (act === 'copy') {
       var txt = b.dataset.text;
-      var done = function () { b.textContent = 'Kopiert ✓'; setTimeout(function () { b.textContent = 'Kopieren'; }, 1800); toast('Kundennummer ' + txt + ' kopiert.'); };
+      var small = b.classList.contains('kdcopy'), was = b.innerHTML;
+      var done = function () {
+        if (small) { b.classList.add('done'); b.textContent = '✓'; setTimeout(function () { b.classList.remove('done'); b.innerHTML = was; }, 1500); }
+        else { b.textContent = 'Kopiert ✓'; setTimeout(function () { b.textContent = 'Kopieren'; }, 1800); }
+        toast('Kundennummer ' + txt + ' kopiert.');
+      };
       var fallback = function () {
-        var v = $('#custNoValue');
+        var v = small ? b.parentNode : $('#custNoValue');
         if (v) { var r = document.createRange(); r.selectNodeContents(v); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
         try { if (document.execCommand('copy')) { done(); return; } } catch (e) {}
         toast('Nummer ist markiert, mit Strg + C kopieren.');
@@ -6229,6 +6292,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   });
   bizEl.addEventListener('change', function (e) {
     var t = e.target;
+    // date fields: save when leaving the field (Chromium fires change while the year is still being typed)
+    if (t.type === 'date' && t.dataset.f) {
+      if (!t.dataset.commit && document.activeElement === t) { t.dataset.dirty = '1'; return; }
+      delete t.dataset.commit; delete t.dataset.dirty;
+      var yy = t.value ? Number(t.value.slice(0, 4)) : 0;
+      if (t.value && (yy < 2000 || yy > 2100)) { t.value = t.defaultValue; toast('Bitte ein vollständiges Datum eintragen (TT.MM.JJJJ).'); return; }
+    }
     if (t.id === 'yearSel') { B.year = t.value === 'r12' ? 'r12' : Number(t.value); B.sel = new Set(); rerender(); return; }
     if (t.id === 'dataImport' && t.files && t.files[0]) {
       t.files[0].text().then(function (txt) {
@@ -6377,7 +6447,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var ps0 = $('#provSearch'); if (ps0) { e.preventDefault(); ps0.focus(); ps0.select(); }
     }
   });
+  bizEl.addEventListener('focusout', function (e) {
+    var t = e.target;
+    if (t.type === 'date' && t.dataset.dirty) setTimeout(function () { if (!t.isConnected || !t.dataset.dirty) return; t.dataset.commit = '1'; t.dispatchEvent(new Event('change', { bubbles: true })); }, 0);
+  });
   bizEl.addEventListener('keydown', function (e) {
+    // Enter in a date field of the installation list: next contract, same column
+    if (e.key === 'Enter' && e.target.type === 'date' && e.target.closest('.insttbl')) {
+      e.preventDefault();
+      var col = e.target.dataset.f, tr = e.target.closest('tr').nextElementSibling, nx2 = null;
+      while (tr && !nx2) { nx2 = tr.querySelector('input[data-f="' + col + '"]'); tr = tr.nextElementSibling; }
+      if (nx2) nx2.focus(); else e.target.blur();
+      return;
+    }
+    if (e.key === 'Enter' && e.target.type === 'date' && e.target.dataset.dirty) { e.preventDefault(); e.target.blur(); return; }
     if (e.target.id === 'provSearch') {
       if (e.key === 'Enter') { e.preventDefault(); var first = bizEl.querySelector('#searchOut [data-first]'); if (first) first.click(); }
       if (e.key === 'Escape') { e.target.value = ''; B.pq = ''; renderSearch(); }
