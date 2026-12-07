@@ -185,7 +185,8 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 - Mit eingetragenem Installationstermin steht ein Vertrag als **geplant** im Balken (heller) und in der Spalte *Geplant*. Verträge ganz ohne Termin werden als Hinweis gezählt, mit Link zur Liste *Installation*.
 - Verträge, deren Provision per Rückbelastung ganz zurückgebucht wurde (storniert), zählen nicht.
 - **Ausblick:** Hochrechnung bis Jahresende bei gleichem Tempo wie bisher (mindestens die geplanten Installationen), Stand inklusive geplanter Installationen und wie viele Neukunden pro Monat noch nötig sind. Dazu der **Stichtag**: Installationen bis 30.11. zählen für das laufende Jahr, ab 1.12. für das nächste (MQ-Kunden zählen sofort). Ab September steht der Stichtag oben, im Dezember rot, und geplante Dezember-Installationen werden extra genannt, weil sie erst im Folgejahr zählen.
-- **Quartale:** Q1 bis Q4 mit Neukunden, MQ, Summe, Soll (Jahresziel durch 4), geplant, MRR und Provision, bei vergangenen Quartalen mit ✓ oder dem Fehlbetrag.
+- **Quartale:** Q1 bis Q4 mit Neukunden, MQ, Summe, Soll (Jahresziel durch 4), Vorjahr, geplant, MRR und Provision, bei vergangenen Quartalen mit ✓ oder dem Fehlbetrag.
+- **Vorjahresvergleich:** Die Karten zeigen den Vorjahreswert zum gleichen Zeitpunkt (im laufenden Jahr bis zum aktuellen Monat, sonst das ganze Vorjahr) mit Differenz in Grün oder Rot. In der Monatstabelle steht die Spalte *Vorjahr* mit dem Monatswert und in Klammern kumuliert, ebenso im Monatsbericht. Alte Verträge ohne Installationsdatum ordnet die App für abgeschlossene Jahre geschätzt ein (Zahlungsmonat minus Ablauf bis zur Auszahlung bzw. Unterschrift plus übliche Installationszeit) und setzt „≈“ davor. Das laufende Jahr zählt weiter streng nach Installation.
 - **Monatsbericht** (Knopf auf *Ziele* und *Jahr*): eine Seite pro Monat zum Drucken oder als PDF speichern (Drucken → „Als PDF speichern“). Darin: Neukunden im Monat und kumuliert gegen das Soll, neuer MRR, eingegangene gegen erwartete Provision, die gezählten Kunden, die Installationen des Monats, die Zahlungen, fehlende Zahlungen, Rückbelastungen und was zum Stand heute offen ist (überfällig, reklamiert, unbezahlt, Abrechnungszeilen ohne Zuordnung, geplante Installationen im Folgemonat). Den Monat wählst du oben, voreingestellt ist der Vormonat.
 - Die Ziele trägst du unter **Einstellungen → Ziele** pro Jahr ein (Neukunden in Stück, MRR und Provision in €), immer für das laufende und das nächste Jahr.
 
@@ -216,6 +217,8 @@ In der Vertragsansicht stehen alle Positionen mit angewandter Regel und Provisio
 | Monatlich | KI-Bundle | 4 × KI-Anteil | 4 × KI-Anteil | zählt |
 | Monatlich | alle übrigen (inkl. Cloud) | 4 × Monatsbeitrag | 6 × Monatsbeitrag | – |
 | Einmalig, Dienstleistung | alle | keine | keine | – |
+
+**Jahreswechsel-Check:** Welche Regeln gelten, entscheidet das Unterschriftsdatum. Liegt es bis zu 21 Tage vor oder nach einem Regelwechsel (z. B. 01.01.2027) und ändert sich dadurch die Provision, steht unter *Zu erledigen* „Jahreswechsel: Datum prüfen“, ebenso in der Vertragsansicht: Unterschriftsdatum mit Herkunft (Dateiname, Dateidatum oder von Hand), Angebotsdatum, die Basis nach den geltenden Regeln und was es auf der anderen Seite des Stichtags wäre. **Datum stimmt** merkt sich das. Ist das Datum falsch, in der Vertragsansicht bei „Unterschrieben“ ändern, die Provision rechnet sich neu. Ändert sich das Datum später, fragt die App noch einmal.
 
 Unten auf der Regel-Seite steht jede Position aus deinen Verträgen mit der Regel, die für sie gilt. So sieht man sofort, wenn ein neues Produkt eine eigene Regel braucht.
 

@@ -375,6 +375,8 @@ body.shelf-on .shelf {
 .sugg { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .warn-txt { color: var(--danger); }
 .ok-txt { color: var(--ok, #1d7a46); }
+.vj { color: var(--muted); }
+td.vj { font-style: italic; }
 .goalfc .h3 { margin-top: 0; }
 .goalfc ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .tbl tr.cur td { background: var(--surface-2); }
@@ -751,7 +753,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 58</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 59</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -4434,8 +4436,19 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   // new customers count in the month after the installation (installed in December -> January of the next year);
   // MQ customers count right away (entry date). Existing-customer contracts don't count as new customers.
   function targetsOf(y) { var t = (settingsOf().targets || {})[y]; return t || {}; }
-  function goalData(Y) {
-    var rows = []; for (var i = 0; i < 12; i++) rows.push({ nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0, est: 0 });
+  /* months from signing to installation, median of the contracts that have both (for the previous-year comparison) */
+  function instLagMonths() {
+    return memo('instlag', function () {
+      var ls = [];
+      B.contracts.forEach(function (c) { var m = B.data.contracts[c.key]; if (m && m.installedAt && m.installedAt >= c.signed) ls.push(monthIdx(isoOf(m.installedAt)) - monthIdx(isoOf(c.signed))); });
+      if (!ls.length) return 1;
+      ls.sort(function (a, b) { return a - b; }); return ls[Math.floor(ls.length / 2)];
+    });
+  }
+  // goalData(Y, true): contracts that are installed or paid but have no installation date (old ones) get an estimated
+  // month – from the payment month (minus the usual delay) or from the signing date – marked as estimated (dEst)
+  function goalData(Y, estDates) {
+    var rows = []; for (var i = 0; i < 12; i++) rows.push({ nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0, est: 0, dEst: 0 });
     var items = [], planned = [], openInst = 0;
     B.contracts.forEach(function (c) {
       var k = calc(c), m = k.m;
@@ -4443,12 +4456,18 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var cl = clawOf(c); if (cl && cl.full) return;
       var mrr = 0; try { mrr = mrrOf(c.parsed).mrr || 0; } catch (e) {}
       var kind = k.existing ? 'bk' : 'nk';
-      if (m.installed && m.installedAt) {
-        var d = new Date(m.installedAt), idx = d.getFullYear() * 12 + d.getMonth() + 1;
+      var guess = null;
+      if (estDates && !m.installedAt && (m.installed || m.billed)) {
+        var pi = paidIdx(m);
+        guess = pi !== null ? pi - payLag() + 1 : monthIdx(isoOf(c.signed)) + instLagMonths() + 1;
+        if (Math.floor(guess / 12) >= new Date().getFullYear()) guess = null;   // only for finished years, the running year counts strictly by installation
+      }
+      if ((m.installed && m.installedAt) || guess !== null) {
+        var idx = guess !== null ? guess : new Date(m.installedAt).getFullYear() * 12 + new Date(m.installedAt).getMonth() + 1;
         if (Math.floor(idx / 12) !== Y) return;
         var pv = round2(estPayout(k) + (cl ? cl.amount : 0)), est = k.payout === null;
-        var r = rows[idx % 12]; r[kind]++; r.mrr += mrr; r.prov += pv; r.cmrr += mrr; r.cprov += pv; if (est) r.est++;
-        items.push({ idx: idx, kind: kind, c: c, k: k, mrr: mrr, prov: pv, est: est, date: m.installedAt });
+        var r = rows[idx % 12]; r[kind]++; r.mrr += mrr; r.prov += pv; r.cmrr += mrr; r.cprov += pv; if (est) r.est++; if (guess !== null) r.dEst++;
+        items.push({ idx: idx, kind: kind, c: c, k: k, mrr: mrr, prov: pv, est: est, date: m.installedAt || c.signed, dEst: guess !== null });
       } else if (!m.installed && m.plannedAt) {
         var pd = new Date(m.plannedAt), pidx = pd.getFullYear() * 12 + pd.getMonth() + 1;
         if (Math.floor(pidx / 12) !== Y) return;
@@ -4461,11 +4480,52 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       var r = rows[idx % 12]; r.mq++; r.mrr += q.mrr || 0; r.prov += q.prov || 0;
       items.push({ idx: idx, kind: 'mq', q: q, mrr: q.mrr || 0, prov: q.prov || 0, date: new Date(q.date + 'T12:00:00').getTime() });
     });
-    var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0, est: 0 });
+    var tot = rows.reduce(function (a, r) { Object.keys(a).forEach(function (f) { a[f] += r[f]; }); return a; }, { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, cmrr: 0, cprov: 0, est: 0, dEst: 0 });
     var pl = planned.reduce(function (a, x) { a.mrr += x.mrr; a.prov += x.prov; return a; }, { mrr: 0, prov: 0 });
     items.sort(function (a, b) { return a.idx - b.idx || a.date - b.date; });
     planned.sort(function (a, b) { return a.date - b.date; });
     return { rows: rows, tot: tot, items: items, planned: planned, plannedSum: pl, openInst: openInst };
+  }
+  /* ---------- Jahreswechsel-Check (v59): contracts signed close to a date where the rules change ----------
+     the signing date decides which rules apply; near the change a wrong date (file date, typo) costs real money */
+  var YEAR_WIN = 21;
+  function ruleBounds() {
+    return memo('rbounds', function () {
+      var set = new Set();
+      (B.data.rules || []).forEach(function (r) {
+        if (r.from) set.add(r.from);
+        if (r.until) { var d = new Date(r.until + 'T12:00:00'); d.setDate(d.getDate() + 1); set.add(isoOf(d.getTime())); }
+      });
+      return Array.from(set).sort();
+    });
+  }
+  function yearCheck(c) {
+    var map = memo('ychk', function () { return new Map(); });
+    if (!map.has(c.key)) map.set(c.key, yearCheck0(c));
+    return map.get(c.key);
+  }
+  function yearCheck0(c) {
+    var res = null, k = calc(c);
+    if (k.mode === 'auto' && !noProv(c, k) && afterCutoff(c)) {
+      var day = isoOf(c.signed);
+      ruleBounds().some(function (b) {
+        var bms = new Date(b + 'T12:00:00').getTime(), dd = Math.round((c.signed - bms) / 864e5);
+        if (Math.abs(dd) > YEAR_WIN) return false;
+        var before = day < b, prev = new Date(bms - 864e5);
+        var altMs = before ? bms : prev.getTime();
+        var alt = calc(Object.assign({}, c, { signed: altMs, _noList: true }));
+        if (Math.abs(alt.auto - k.auto) < 0.01) return false;
+        res = { b: b, before: before, lastOld: isoOf(prev.getTime()), cur: k.auto, alt: alt.auto, diff: round2(alt.auto - k.auto), ok: (k.m.yearOk === day) };
+        return true;
+      });
+    }
+    return res;
+  }
+  function yearText(c, y) {
+    var src = c.signedSrc === 'manual' ? 'von Hand eingetragen' : c.signedSrc === 'name' ? 'aus dem Dateinamen' : 'nur Dateidatum';
+    var offer = c.parsed && c.parsed.offerDate ? ', Angebot vom ' + c.parsed.offerDate : '';
+    return 'Unterschrieben am ' + fmtDate(c.signed) + ' (' + src + offer + '). Es gelten die Regeln ' + (y.before ? 'bis ' + isoToDmy(y.lastOld) : 'ab ' + isoToDmy(y.b)) + ': Basis ' + eur(y.cur) + '. ' +
+      'Mit Unterschrift ' + (y.before ? 'ab ' + isoToDmy(y.b) : 'bis ' + isoToDmy(y.lastOld)) + ' wären es ' + eur(y.alt) + ' (' + (y.diff > 0 ? '+' : '') + eur(y.diff) + ').';
   }
   /* ---------- doppelte Verträge (v58): same customer, two signed contracts within 45 days ---------- */
   var DUP_DAYS = 45;
@@ -4506,6 +4566,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       (target ? '<div class="bar"><i style="width:' + pctV.toFixed(1) + '%"></i><i class="plan" style="width:' + pctP.toFixed(1) + '%"></i></div>' : '') +
       '<div class="s">' + sub + '</div></div>';
   }
+  /* previous year for comparison: same months (for the running year up to the current month) */
+  function prevYear(Y) {
+    var p = goalData(Y - 1, true), cy = new Date().getFullYear(), upto = Y === cy ? new Date().getMonth() : 11;
+    var has = p.items.length > 0;
+    var cum = { n: 0, mrr: 0, prov: 0, dEst: 0 };
+    p.rows.forEach(function (r, i) { if (i <= upto) { cum.n += r.nk + r.mq; cum.mrr += r.mrr; cum.prov += r.prov; cum.dEst += r.dEst; } });
+    return { g: p, has: has, upto: upto, cum: cum, full: upto === 11 };
+  }
+  function vjNum(n, est) { return (est ? '≈ ' : '') + n; }
   /* forecast for the year: pace so far, planned installations, what is still needed; installations from 1 December count
      for the next year */
   function goalForecast(Y, g, tg, planNk) {
@@ -4535,18 +4604,21 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     else out.push(cut);
     return '<div class="panel pad-in goalfc"><h2 class="h3">Ausblick ' + Y + '</h2><ul>' + out.join('') + '</ul></div>';
   }
-  function quarterTable(Y, g, tg) {
+  function quarterTable(Y, g, tg, pv) {
     var q = [0, 1, 2, 3].map(function () { return { nk: 0, mq: 0, bk: 0, mrr: 0, prov: 0, plan: 0, est: 0 }; });
     g.rows.forEach(function (r, i) { var x = q[Math.floor(i / 3)]; Object.keys(x).forEach(function (f) { x[f] += r[f]; }); });
     var now = new Date(), cy = now.getFullYear(), curQ = Y === cy ? Math.floor(now.getMonth() / 3) : Y < cy ? 4 : -1;
     var share = function (tot, i) { return Math.round(tot * (i + 1) / 4) - Math.round(tot * i / 4); };
-    return '<h2 class="h2">Quartale</h2><div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Quartal</th><th class="num">Neukunden</th><th class="num">MQ</th><th class="num">Summe</th>' + (tg.nk ? '<th class="num">Soll</th>' : '') +
+    var vq = [0, 1, 2, 3].map(function () { return { n: 0, e: 0, mrr: 0 }; });
+    if (pv && pv.has) pv.g.rows.forEach(function (r, i) { var x = vq[Math.floor(i / 3)]; x.n += r.nk + r.mq; x.e += r.dEst; x.mrr += r.mrr; });
+    var hasV = !!(pv && pv.has);
+    return '<h2 class="h2">Quartale</h2><div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Quartal</th><th class="num">Neukunden</th><th class="num">MQ</th><th class="num">Summe</th>' + (tg.nk ? '<th class="num">Soll</th>' : '') + (hasV ? '<th class="num">Vorjahr</th>' : '') +
       '<th class="num">Geplant</th><th class="num">MRR</th>' + (tg.mrr ? '<th class="num">Soll MRR</th>' : '') + '<th class="num">Provision</th>' + (tg.prov ? '<th class="num">Soll Provision</th>' : '') + '</tr></thead><tbody>' +
       q.map(function (x, i) {
         var sum = x.nk + x.mq, soll = tg.nk ? share(tg.nk, i) : 0, past = i < curQ, fut = i > curQ;
         var st = tg.nk && !fut ? (sum >= soll ? ' <span class="ok-txt">✓</span>' : past ? ' <span class="warn-txt">−' + (soll - sum) + '</span>' : '') : '';
         return '<tr' + (i === curQ ? ' class="cur"' : fut && !sum && !x.plan ? ' class="muted"' : '') + '><td>Q' + (i + 1) + ' <span class="muted small">' + MONTHS[i * 3].slice(0, 3) + '–' + MONTHS[i * 3 + 2].slice(0, 3) + '</span></td><td class="num">' + (x.nk || '–') + '</td><td class="num">' + (x.mq || '–') + '</td><td class="num"><strong>' + (sum || (tg.nk && !fut ? '0' : '–')) + '</strong>' + st + '</td>' +
-          (tg.nk ? '<td class="num">' + soll + '</td>' : '') + '<td class="num">' + (x.plan ? '<span class="pill wait">' + x.plan + '</span>' : '–') + '</td><td class="num">' + (x.mrr ? eur(round2(x.mrr)) : '–') + '</td>' + (tg.mrr ? '<td class="num">' + eur(round2(tg.mrr / 4)) + '</td>' : '') +
+          (tg.nk ? '<td class="num">' + soll + '</td>' : '') + (hasV ? '<td class="num vj">' + (vq[i].n ? vjNum(vq[i].n, vq[i].e) : '–') + '</td>' : '') + '<td class="num">' + (x.plan ? '<span class="pill wait">' + x.plan + '</span>' : '–') + '</td><td class="num">' + (x.mrr ? eur(round2(x.mrr)) : '–') + '</td>' + (tg.mrr ? '<td class="num">' + eur(round2(tg.mrr / 4)) + '</td>' : '') +
           '<td class="num">' + (x.prov ? (x.est ? '≈ ' : '') + eur(round2(x.prov)) : '–') + '</td>' + (tg.prov ? '<td class="num">' + eur(round2(tg.prov / 4)) + '</td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div></div>';
   }
@@ -4566,24 +4638,33 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<button type="button" class="btn" data-go="report">Monatsbericht</button><button type="button" class="btn" data-act="nav" data-v="settings" data-jump="goals">Ziele einstellen</button></div></div>';
     var soll = tg.nk && mNow ? Math.round(tg.nk * mNow / 12) : 0;
     var planNk = g.planned.filter(function (x) { return x.kind === 'nk'; }).length;
+    var pv = prevYear(Y), vjLab = pv.full ? 'Vorjahr ' + (Y - 1) + ' gesamt: ' : 'Vorjahr bis ' + MONTHS[pv.upto] + ': ';
+    var vjTxt = function (val, fmt) {
+      if (!pv.has) return '';
+      var d = Y <= cy ? val - (fmt === 'n' ? pv.cum.n : fmt === 'm' ? pv.cum.mrr : pv.cum.prov) : null;
+      var shown = fmt === 'n' ? vjNum(pv.cum.n, pv.cum.dEst) : (pv.cum.dEst ? '≈ ' : '') + eur(round2(fmt === 'm' ? pv.cum.mrr : pv.cum.prov));
+      return '<br><span class="vj">' + esc(vjLab + shown) + (d !== null ? ' <span class="' + (d >= 0 ? 'ok-txt' : 'warn-txt') + '">(' + (d >= 0 ? '+' : '−') + esc(fmt === 'n' ? String(Math.abs(Math.round(d))) : eur(round2(Math.abs(d)))) + ')</span>' : '') + '</span>';
+    };
     h += '<div class="goalcards">' +
-      goalCard('Neukunden (Stück)', nkSum, tg.nk || 0, planNk, num, esc(t.nk + ' aus Verträgen · ' + t.mq + ' MQ') + (planNk ? ' · <strong>' + planNk + ' geplant</strong>' : '') + (soll ? ' · Soll bis ' + MONTHS[mNow - 1] + ': ' + soll + (nkSum >= soll ? ' ✓' : ' (' + (soll - nkSum) + ' fehlen)') : '') + (g.openInst ? ' · ' + g.openInst + ' ohne Installationstermin <button type="button" class="linkish" data-go="install">eintragen</button>' : '')) +
-      goalCard('Neuer MRR', round2(t.mrr), tg.mrr || 0, g.plannedSum.mrr, eur, (g.plannedSum.mrr ? 'geplant + ' + esc(eur(round2(g.plannedSum.mrr))) : 'ohne Nutzerlizenzen')) +
-      goalCard('Provision', round2(t.prov), tg.prov || 0, g.plannedSum.prov, eur, 'Auszahlung (Provision × Faktor)' + (t.est ? ' · ' + t.est + ' mit Ø-Faktor ' + esc(deNum(avgFactor())) + ' geschätzt' : '') + (g.plannedSum.prov ? ' · geplant + ' + esc(eur(round2(g.plannedSum.prov))) : '')) +
+      goalCard('Neukunden (Stück)', nkSum, tg.nk || 0, planNk, num, esc(t.nk + ' aus Verträgen · ' + t.mq + ' MQ') + (planNk ? ' · <strong>' + planNk + ' geplant</strong>' : '') + (soll ? ' · Soll bis ' + MONTHS[mNow - 1] + ': ' + soll + (nkSum >= soll ? ' ✓' : ' (' + (soll - nkSum) + ' fehlen)') : '') + (g.openInst ? ' · ' + g.openInst + ' ohne Installationstermin <button type="button" class="linkish" data-go="install">eintragen</button>' : '') + vjTxt(nkSum, 'n')) +
+      goalCard('Neuer MRR', round2(t.mrr), tg.mrr || 0, g.plannedSum.mrr, eur, (g.plannedSum.mrr ? 'geplant + ' + esc(eur(round2(g.plannedSum.mrr))) : 'ohne Nutzerlizenzen') + vjTxt(t.mrr, 'm')) +
+      goalCard('Provision', round2(t.prov), tg.prov || 0, g.plannedSum.prov, eur, 'Auszahlung (Provision × Faktor)' + (t.est ? ' · ' + t.est + ' mit Ø-Faktor ' + esc(deNum(avgFactor())) + ' geschätzt' : '') + (g.plannedSum.prov ? ' · geplant + ' + esc(eur(round2(g.plannedSum.prov))) : '') + vjTxt(t.prov, 'p')) +
       '</div>';
-    h += goalForecast(Y, g, tg, planNk) + quarterTable(Y, g, tg);
+    if (pv.has && pv.g.tot.dEst) h += '<p class="sub small muted">≈ beim Vorjahr: ' + pv.g.tot.dEst + ' Verträge ohne Installationsdatum sind geschätzt eingeordnet (Zahlungsmonat minus ' + payLag() + ' Monate bzw. Unterschrift plus übliche Installationszeit).</p>';
+    h += goalForecast(Y, g, tg, planNk) + quarterTable(Y, g, tg, pv);
     // months
     h += '<h2 class="h2">Monate</h2>';
-    var cum = 0;
-    h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Monat</th><th class="num">Neukunden</th><th class="num">MQ</th><th class="num">Summe</th><th class="num">Kumuliert</th>' + (tg.nk ? '<th class="num">Soll kumuliert</th>' : '') + '<th class="num">Geplant</th><th class="num">Bestandskunden</th><th class="num">MRR</th><th class="num">Provision</th></tr></thead><tbody>' +
+    var cum = 0, vcum = 0, vest = 0;
+    h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Monat</th><th class="num">Neukunden</th><th class="num">MQ</th><th class="num">Summe</th><th class="num">Kumuliert</th>' + (tg.nk ? '<th class="num">Soll kumuliert</th>' : '') + (pv.has ? '<th class="num" title="Vorjahr im Monat · kumuliert">Vorjahr <span class="small">(Σ)</span></th>' : '') + '<th class="num">Geplant</th><th class="num">Bestandskunden</th><th class="num">MRR</th><th class="num">Provision</th></tr></thead><tbody>' +
       g.rows.map(function (r, i) {
         var sum = r.nk + r.mq; cum += sum; var sollC = tg.nk ? Math.round(tg.nk * (i + 1) / 12) : 0;
         var future = Y > cy || (Y === cy && i > now.getMonth());
         return '<tr' + (future && !sum && !r.plan ? ' class="muted"' : '') + '><td>' + MONTHS[i] + '</td><td class="num">' + (r.nk || '–') + '</td><td class="num">' + (r.mq || '–') + '</td><td class="num"><strong>' + (sum || '–') + '</strong></td><td class="num">' + (future && !sum ? '' : cum) + '</td>' +
           (tg.nk ? '<td class="num' + (!future && cum < sollC ? ' warn-txt' : '') + '">' + sollC + '</td>' : '') +
+          (pv.has ? (function () { var pr = pv.g.rows[i], ps = pr.nk + pr.mq; vcum += ps; vest += pr.dEst; return '<td class="num vj">' + (ps ? vjNum(ps, pr.dEst) : '–') + ' <span class="small">(' + vjNum(vcum, vest) + ')</span></td>'; })() : '') +
           '<td class="num">' + (r.plan ? '<span class="pill wait">' + r.plan + '</span>' : '–') + '</td><td class="num">' + (r.bk || '–') + '</td><td class="num">' + (r.mrr ? eur(round2(r.mrr)) : '–') + '</td><td class="num">' + (r.prov ? (r.est ? '≈ ' : '') + eur(round2(r.prov)) : '–') + '</td></tr>';
       }).join('') +
-      '<tr class="total"><td>Summe</td><td class="num">' + t.nk + '</td><td class="num">' + t.mq + '</td><td class="num"><strong>' + nkSum + '</strong></td><td></td>' + (tg.nk ? '<td class="num">' + tg.nk + '</td>' : '') + '<td class="num">' + (t.plan || '–') + '</td><td class="num">' + (t.bk || '–') + '</td><td class="num">' + eur(round2(t.mrr)) + '</td><td class="num">' + eur(round2(t.prov)) + '</td></tr>' +
+      '<tr class="total"><td>Summe</td><td class="num">' + t.nk + '</td><td class="num">' + t.mq + '</td><td class="num"><strong>' + nkSum + '</strong></td><td></td>' + (tg.nk ? '<td class="num">' + tg.nk + '</td>' : '') + (pv.has ? '<td class="num vj">' + vjNum(pv.g.tot.nk + pv.g.tot.mq, pv.g.tot.dEst) + '</td>' : '') + '<td class="num">' + (t.plan || '–') + '</td><td class="num">' + (t.bk || '–') + '</td><td class="num">' + eur(round2(t.mrr)) + '</td><td class="num">' + eur(round2(t.prov)) + '</td></tr>' +
       '</tbody></table></div></div>';
     // lists
     var who = function (x) {
@@ -4608,6 +4689,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var g = goalData(Y), tg = targetsOf(Y), r = g.rows[mo];
     var cum = { n: 0, mrr: 0, prov: 0 }; for (var i = 0; i <= mo; i++) { cum.n += g.rows[i].nk + g.rows[i].mq; cum.mrr += g.rows[i].mrr; cum.prov += g.rows[i].prov; }
     var sollN = tg.nk ? Math.round(tg.nk * (mo + 1) / 12) : 0;
+    var pg = goalData(Y - 1, true), pr = pg.rows[mo], pc = { n: 0, e: 0 }; for (var i2 = 0; i2 <= mo; i2++) { pc.n += pg.rows[i2].nk + pg.rows[i2].mq; pc.e += pg.rows[i2].dEst; }
+    var pHas = pg.items.length > 0;
     var opts = []; for (var j = monthIdx(nowYm); j >= monthIdx(nowYm) - 23; j--) opts.push(Math.floor(j / 12) + '-' + String(j % 12 + 1).padStart(2, '0'));
     var all = B.contracts.map(function (c) { return { c: c, k: calc(c) }; });
     var expected = all.filter(function (x) { return hasProv(x.k) && effIdx(x.k.m) === mi && !(x.k.m.legacy && x.k.m.billed) && !(x.k.m.closed && !x.k.m.paymentId) && (x.k.m.billed || afterCutoff(x.c) && !isStorno(x.c)); });
@@ -4629,8 +4712,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       '<div class="biz-actions"><label class="sr" for="repYmSel">Monat</label><select id="repYmSel" class="sel">' + opts.map(function (o) { return '<option value="' + o + '"' + (o === ym ? ' selected' : '') + '>' + esc(monthLabel(o)) + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn primary" data-act="print">Drucken / PDF</button></div></div>';
     h += '<div class="tiles">' +
-      tile('Neukunden im Monat', String(r.nk + r.mq), r.nk + ' aus Verträgen · ' + r.mq + ' MQ' + (r.bk ? ' · ' + r.bk + ' Bestandskunden' : '')) +
-      tile('Neukunden ' + Y + ' bis ' + MONTHS[mo], String(cum.n) + (tg.nk ? ' von ' + tg.nk : ''), tg.nk ? 'Soll bis ' + MONTHS[mo] + ': ' + sollN + (cum.n >= sollN ? ' ✓' : ' (' + (sollN - cum.n) + ' fehlen)') : 'kein Ziel eingetragen', tg.nk && cum.n < sollN ? 'wait' : '') +
+      tile('Neukunden im Monat', String(r.nk + r.mq), r.nk + ' aus Verträgen · ' + r.mq + ' MQ' + (r.bk ? ' · ' + r.bk + ' Bestandskunden' : '') + (pHas ? ' · Vorjahr ' + vjNum(pr.nk + pr.mq, pr.dEst) : '')) +
+      tile('Neukunden ' + Y + ' bis ' + MONTHS[mo], String(cum.n) + (tg.nk ? ' von ' + tg.nk : ''), (tg.nk ? 'Soll bis ' + MONTHS[mo] + ': ' + sollN + (cum.n >= sollN ? ' ✓' : ' (' + (sollN - cum.n) + ' fehlen)') : 'kein Ziel eingetragen') + (pHas ? ' · Vorjahr ' + vjNum(pc.n, pc.e) : ''), tg.nk && cum.n < sollN ? 'wait' : '') +
       tile('Neuer MRR', eur(round2(r.mrr)), 'im Monat · ' + Y + ' bisher ' + eur(round2(cum.mrr)) + (tg.mrr ? ' von ' + eur(tg.mrr) : '')) +
       tile('Provision eingegangen', eur(paidSum), 'erwartet ' + eur(expSum) + (missing.length ? ' · ' + missing.length + ' fehlen' : '')) +
       '</div>';
@@ -4874,6 +4957,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         add('line:' + lineKey(pp, l), l.suggest ? 2 : 3, (l.suggest ? 'Vorschlag prüfen: ' : l.prov < 0 ? 'Rückbelastung ohne Vertrag: ' : 'Zahlung ohne Vertrag: ') + (l.name || ('KD ' + l.custNo)) + ' · ' + eur(l.prov),
           'Abrechnung ' + (pp.stmt.no || pp.stmt.file) + ', Rechnung ' + l.invoice + (has ? '' : ' · kein Vertrag dieses Kunden in der App'), otherCell(pp, l), l.prov);
       });
+    });
+    B.contracts.forEach(function (c) {
+      var y = yearCheck(c); if (!y || y.ok) return;
+      add('year:' + c.key, 2, 'Jahreswechsel: Datum prüfen – ' + (c.custLabel || c.custName || shortLabel(c)), yearText(c, y),
+        '<button type="button" class="btn small primary" data-act="yearok" data-key="' + esc(c.key) + '">Datum stimmt</button> <button type="button" class="btn small" data-go="contract:' + esc(c.key) + '">Datum ändern …</button>');
     });
     dupPairs().forEach(function (d) {
       add('dup:' + d.pk, 2, 'Doppelter Vertrag? ' + (d.a.custLabel || d.a.custName || 'KD ' + (d.a.custNo || '')),
@@ -5573,6 +5661,10 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         h += '</div>';
       }
     }
+    var yc = yearCheck(c);
+    if (yc) h += '<div class="panel pad-in ' + (yc.ok ? '' : 'warnbox') + '"><p><strong>Jahreswechsel:</strong> ' + esc(yearText(c, yc)) +
+      (yc.ok ? ' <span class="ok-txt">Datum geprüft ✓</span>' : ' Stimmt das Datum nicht, oben bei „Unterschrieben“ ändern – die Provision rechnet sich dann neu.') + '</p>' +
+      (yc.ok ? '' : '<div class="biz-actions" style="margin-top:8px"><button type="button" class="btn small primary" data-act="yearok" data-key="' + esc(c.key) + '">Datum stimmt</button></div>') + '</div>';
     dupOf(c).forEach(function (d) {
       var o = d.a === c ? d.b : d.a, ok0 = d.a === c ? d.kb : d.ka;
       h += '<div class="panel pad-in warnbox"><p><strong>Doppelter Vertrag?</strong> Für diesen Kunden gibt es ' + (d.days ? d.days + ' Tage ' + (o.signed < c.signed ? 'vorher' : 'später') : 'am selben Tag') + ' noch <button type="button" class="linkish" data-go="contract:' + esc(o.key) + '">' + esc(dupDesc(o, ok0, d.a === c ? d.mb : d.ma)) + '</button>' + (d.same ? ' mit gleicher Provision und gleichem MRR' : '') + '. Wenn es dieselbe Sache ist, eine Fassung ausblenden – sonst zählen beide.</p><div class="biz-actions" style="margin-top:8px">' + dupButtons(d) + '</div></div>';
@@ -6748,6 +6840,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         saveData(); renderBiz(); renderCustomers(); toast('Zuordnung gelöst. Die Zeile ist wieder offen.');
       });
       return;
+    }
+    if (act === 'yearok') {
+      var yk = b.dataset.key, yc0 = B.contracts.find(function (x) { return x.key === yk; }); if (!yc0) return;
+      var ym0 = B.data.contracts[yk] = B.data.contracts[yk] || { factor: null, installed: false, billed: false, provOverride: null, note: '' };
+      ym0.yearOk = isoOf(yc0.signed); saveData(); renderBiz(); toast('Gemerkt: Unterschriftsdatum ' + fmtDate(yc0.signed) + ' stimmt.'); return;
     }
     if (act === 'dupok') { var dmap = settingsOf().dupOk = settingsOf().dupOk || {}; dmap[b.dataset.v] = Date.now(); saveData(); renderBiz(); toast('Gemerkt: zwei getrennte Verträge.'); return; }
     if (act === 'duphide') {
