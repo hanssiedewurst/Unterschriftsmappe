@@ -1,7 +1,7 @@
 /* Offline-Speicher der Unterschriftenmappe.
    Bei jeder Änderung an den App-Dateien VERSION hochzählen (v1 -> v2 ...),
    damit die iPads die neue Fassung abholen. */
-const VERSION = 'v60';
+const VERSION = 'v61';
 const CACHE = 'unterschriftenmappe-' + VERSION;
 const OCR_CACHE = 'um-ocr-1';   // bei neuer Fassung von lib/ocr hochzählen
 

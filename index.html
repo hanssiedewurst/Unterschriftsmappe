@@ -753,7 +753,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 60</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 61</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -3756,15 +3756,28 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (it.ki) return true;
     return it.section === 'monthly' && it.total > 0 && !KI_RE.test(it.name) && /ki[-\s]?bundle|hallo\s*petra/i.test(it.name);
   }
+  /* which rules apply is decided by the installation date (installed from 01.01.2027 = new commission).
+     Not installed yet: the planned date, otherwise today (it cannot be installed any earlier), never before signing.
+     Installed without a date (old contracts): the signing date. */
+  var MATCH_CTX = null;   // while a statement line is matched: estimate the installation from its invoice date
+  function ruleDate(c, m) {
+    if (c._ruleAt) return { t: c._ruleAt, src: 'alt' };
+    m = m || meta(c);
+    if (m.installed && m.installedAt) return { t: m.installedAt, src: m.instEst ? 'est' : 'inst' };
+    if (m.installed || m.billed) return { t: c.signed, src: 'sig' };
+    if (MATCH_CTX) return { t: instGuess(c, MATCH_CTX.inv, MATCH_CTX.pay), src: 'est' };
+    if (m.plannedAt) return { t: Math.max(m.plannedAt, c.signed), src: 'plan' };
+    return { t: Math.max(Date.now(), c.signed), src: 'open' };
+  }
   function provMode(m) { return m.provMode || (m.provOverride !== null && m.provOverride !== undefined ? 'manual' : 'auto'); }
   function calc(c) {
-    var info = kiInfo(c), m = meta(c), existing = !!m.existing;
+    var info = kiInfo(c), m = meta(c), existing = !!m.existing, rd = ruleDate(c, m), when = rd.t;
     var lines = expandItems(c, info).map(function (it) {
-      var r = ruleFor(it, c.signed), l = { item: it, rule: r, prov: provOf(it, r) };
+      var r = ruleFor(it, when), l = { item: it, rule: r, prov: provOf(it, r) };
       if (existing) {
         // HalloPetra counts for existing customers too, unless a named rule says "keine Provision" (e.g. Sonderaktion)
         var namedNone = r && r.type === 'none' && String(r.match || '').trim();
-        if (isKiItem(it) && !namedNone) { l.rule = kiRule(c.signed); l.prov = provOf(it, l.rule); }
+        if (isKiItem(it) && !namedNone) { l.rule = kiRule(when); l.prov = provOf(it, l.rule); }
         if (l.rule && l.rule.existing && l.rule.type !== 'none') l.addon = true;
         else { l.prov = 0; l.existing = true; }
       }
@@ -3774,7 +3787,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var mode = provMode(m);
     var prov = mode === 'none' ? 0 : mode === 'manual' && m.provOverride !== null && m.provOverride !== undefined ? m.provOverride : auto;
     var payout = mode === 'none' ? 0 : m.factor !== null && m.factor !== undefined ? round2(prov * m.factor) : null;
-    var res = { lines: lines, auto: auto, prov: prov, payout: payout, m: m, mode: mode, ki: info, existing: existing,
+    var res = { lines: lines, auto: auto, prov: prov, payout: payout, m: m, mode: mode, ki: info, existing: existing, ruleAt: rd,
              noAddon: existing && mode === 'auto' && !lines.some(function (l) { return l.addon && l.prov > 0; }) };
     // what the commission would have been without discounts (list price = quantity × unit price, no negative discount lines)
     res.listProv = prov; res.listPayout = payout; res.discLoss = 0; res.discount = 0;
@@ -4563,26 +4576,29 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   }
   function yearCheck0(c) {
     var res = null, k = calc(c);
-    if (k.mode === 'auto' && !noProv(c, k) && afterCutoff(c)) {
-      var day = isoOf(c.signed);
+    if (k.mode === 'auto' && !noProv(c, k) && afterCutoff(c) && !isStorno(c)) {
+      var rd = k.ruleAt, day = isoOf(rd.t);
       ruleBounds().some(function (b) {
-        var bms = new Date(b + 'T12:00:00').getTime(), dd = Math.round((c.signed - bms) / 864e5);
+        var bms = new Date(b + 'T12:00:00').getTime(), dd = Math.round((rd.t - bms) / 864e5);
         if (Math.abs(dd) > YEAR_WIN) return false;
         var before = day < b, prev = new Date(bms - 864e5);
-        var altMs = before ? bms : prev.getTime();
-        var alt = calc(Object.assign({}, c, { signed: altMs, _noList: true }));
+        var alt = calc(Object.assign({}, c, { _ruleAt: before ? bms : prev.getTime(), _noList: true }));
         if (Math.abs(alt.auto - k.auto) < 0.01) return false;
-        res = { b: b, before: before, lastOld: isoOf(prev.getTime()), cur: k.auto, alt: alt.auto, diff: round2(alt.auto - k.auto), ok: (k.m.yearOk === day) };
+        res = { b: b, before: before, lastOld: isoOf(prev.getTime()), cur: k.auto, alt: alt.auto, diff: round2(alt.auto - k.auto), src: rd.src, t: rd.t,
+                ok: rd.src !== 'open' && k.m.yearOk === rd.src + ':' + day };
         return true;
       });
     }
     return res;
   }
   function yearText(c, y) {
-    var src = c.signedSrc === 'manual' ? 'von Hand eingetragen' : c.signedSrc === 'name' ? 'aus dem Dateinamen' : 'nur Dateidatum';
-    var offer = c.parsed && c.parsed.offerDate ? ', Angebot vom ' + c.parsed.offerDate : '';
-    return 'Unterschrieben am ' + fmtDate(c.signed) + ' (' + src + offer + '). Es gelten die Regeln ' + (y.before ? 'bis ' + isoToDmy(y.lastOld) : 'ab ' + isoToDmy(y.b)) + ': Basis ' + eur(y.cur) + '. ' +
-      'Mit Unterschrift ' + (y.before ? 'ab ' + isoToDmy(y.b) : 'bis ' + isoToDmy(y.lastOld)) + ' wären es ' + eur(y.alt) + ' (' + (y.diff > 0 ? '+' : '') + eur(y.diff) + ').';
+    var what = y.src === 'inst' ? 'Installiert am ' + fmtDate(y.t)
+      : y.src === 'est' ? 'Installiert am ' + fmtDate(y.t) + ' (geschätzt aus der ersten Rechnung)'
+      : y.src === 'plan' ? 'Installation geplant am ' + fmtDate(y.t)
+      : y.src === 'sig' ? 'Installiert ohne Datum, gerechnet mit der Unterschrift am ' + fmtDate(y.t)
+      : 'Noch nicht installiert und kein Termin, gerechnet mit heute';
+    return what + ' (unterschrieben ' + fmtDate(c.signed) + '). Es gelten die Regeln ' + (y.before ? 'bis ' + isoToDmy(y.lastOld) : 'ab ' + isoToDmy(y.b)) + ': Basis ' + eur(y.cur) + '. ' +
+      'Bei Installation ' + (y.before ? 'ab ' + isoToDmy(y.b) : 'bis ' + isoToDmy(y.lastOld)) + ' wären es ' + eur(y.alt) + ' (' + (y.diff > 0 ? '+' : '') + eur(y.diff) + ').';
   }
   /* ---------- doppelte Verträge (v58): same customer, two signed contracts within 45 days ---------- */
   var DUP_DAYS = 45;
@@ -5015,11 +5031,20 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
           'Abrechnung ' + (pp.stmt.no || pp.stmt.file) + ', Rechnung ' + l.invoice + (has ? '' : ' · kein Vertrag dieses Kunden in der App'), otherCell(pp, l), l.prov);
       });
     });
+    var openY = [];
     B.contracts.forEach(function (c) {
       var y = yearCheck(c); if (!y || y.ok) return;
-      add('year:' + c.key, 2, 'Jahreswechsel: Datum prüfen – ' + (c.custLabel || c.custName || shortLabel(c)), yearText(c, y),
+      if (y.src === 'open') { openY.push({ c: c, y: y }); return; }
+      add('year:' + c.key, 2, 'Jahreswechsel: Installationsdatum prüfen – ' + (c.custLabel || c.custName || shortLabel(c)), yearText(c, y),
         '<button type="button" class="btn small primary" data-act="yearok" data-key="' + esc(c.key) + '">Datum stimmt</button> <button type="button" class="btn small" data-go="contract:' + esc(c.key) + '">Datum ändern …</button>');
     });
+    if (openY.length) {
+      var dsum = round2(openY.reduce(function (a, x) { return a + x.y.diff; }, 0)), y0 = openY[0].y;
+      add('yearopen:' + y0.b, 2, 'Jahreswechsel: ' + openY.length + (openY.length === 1 ? ' Vertrag' : ' Verträge') + ' noch ohne Installationstermin',
+        'Ab ' + isoToDmy(y0.b) + ' installiert gilt die neue Provision (zusammen ' + (dsum > 0 ? '+' : '') + eur(dsum) + ' Basis). Bis dahin rechnet die App mit heute. Mit eingetragenem Termin rechnet sie richtig: ' +
+        openY.slice(0, 6).map(function (x) { return x.c.custLabel || x.c.custName || shortLabel(x.c); }).join(', ') + (openY.length > 6 ? ' …' : '') + '.',
+        '<button type="button" class="btn small primary" data-go="install">Termine eintragen</button>');
+    }
     dupPairs().forEach(function (d) {
       add('dup:' + d.pk, 2, 'Doppelter Vertrag? ' + (d.a.custLabel || d.a.custName || 'KD ' + (d.a.custNo || '')),
         dupDesc(d.a, d.ka, d.ma) + ' und ' + dupDesc(d.b, d.kb, d.mb) + ' – ' + (d.same ? 'gleiche Provision und gleicher MRR, ' : '') + (d.days ? d.days + ' Tage auseinander' : 'am selben Tag') + '. Ausgeblendete Dateien zählen nirgends mit.',
@@ -5722,8 +5747,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     }
     var yc = yearCheck(c);
     if (yc) h += '<div class="panel pad-in ' + (yc.ok ? '' : 'warnbox') + '"><p><strong>Jahreswechsel:</strong> ' + esc(yearText(c, yc)) +
-      (yc.ok ? ' <span class="ok-txt">Datum geprüft ✓</span>' : ' Stimmt das Datum nicht, oben bei „Unterschrieben“ ändern – die Provision rechnet sich dann neu.') + '</p>' +
-      (yc.ok ? '' : '<div class="biz-actions" style="margin-top:8px"><button type="button" class="btn small primary" data-act="yearok" data-key="' + esc(c.key) + '">Datum stimmt</button></div>') + '</div>';
+      (yc.ok ? ' <span class="ok-txt">Datum geprüft ✓</span>' : yc.src === 'open' ? ' Trag unten bei „Installation geplant am“ den Termin ein, dann rechnet die App mit den richtigen Regeln.' : ' Stimmt das Datum nicht, unten bei „Installiert am“ bzw. „geplant am“ ändern – die Provision rechnet sich dann neu.') + '</p>' +
+      (yc.ok || yc.src === 'open' ? '' : '<div class="biz-actions" style="margin-top:8px"><button type="button" class="btn small primary" data-act="yearok" data-key="' + esc(c.key) + '">Datum stimmt</button></div>') + '</div>';
     dupOf(c).forEach(function (d) {
       var o = d.a === c ? d.b : d.a, ok0 = d.a === c ? d.kb : d.ka;
       h += '<div class="panel pad-in warnbox"><p><strong>Doppelter Vertrag?</strong> Für diesen Kunden gibt es ' + (d.days ? d.days + ' Tage ' + (o.signed < c.signed ? 'vorher' : 'später') : 'am selben Tag') + ' noch <button type="button" class="linkish" data-go="contract:' + esc(o.key) + '">' + esc(dupDesc(o, ok0, d.a === c ? d.mb : d.ma)) + '</button>' + (d.same ? ' mit gleicher Provision und gleichem MRR' : '') + '. Wenn es dieselbe Sache ist, eine Fassung ausblenden – sonst zählen beide.</p><div class="biz-actions" style="margin-top:8px">' + dupButtons(d) + '</div></div>';
@@ -5792,6 +5817,8 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         B.data.ki.tiers.map(function (t) { return '<option value="' + t + '"' + (k.m.kiPrice === t ? ' selected' : '') + '>' + eur(t) + '</option>'; }).join('') + '</select></label></div></div>';
     }
     if (p.items && p.items.length) {
+      var ra = k.ruleAt || ruleDate(c);
+      h += '<p class="sub small muted">Regeln nach ' + (ra.src === 'inst' ? 'Installation am ' + fmtDate(ra.t) : ra.src === 'est' ? 'Installation am ' + fmtDate(ra.t) + ' (geschätzt aus der ersten Rechnung)' : ra.src === 'plan' ? 'geplanter Installation am ' + fmtDate(ra.t) : ra.src === 'sig' ? 'Unterschrift (Installationsdatum fehlt)' : 'heutigem Stand (noch nicht installiert, kein Termin) – vorläufig') + '.</p>';
       h += '<div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Bereich</th><th>Position</th><th class="num">Menge</th><th class="num">Betrag</th><th>Regel</th><th class="num">Provision</th></tr></thead><tbody>';
       k.lines.forEach(function (l) {
         h += '<tr' + (l.prov ? '' : ' class="dim"') + '><td>' + SEC_NAME[l.item.section] + '</td><td class="wrap">' + esc(l.item.name) + (l.item.from ? ' <span class="muted">aus „' + esc(l.item.from) + '“</span>' : '') + '</td><td class="num">' + deNum(l.item.qty) + '</td><td class="num">' + (l.item.incl ? '<span class="muted">im Preis enthalten</span>' : l.item.total === 0 && l.item.unit ? '<span class="muted">nach Aufwand</span>' : eur(l.item.total) + (l.item.section === 'monthly' ? '<span class="muted"> /Monat</span>' : '')) + '</td><td>' + (l.existing ? 'Bestandskunde, keine' : esc(ruleText(l.rule)) + (l.rule && (l.rule.from || l.rule.until) ? ruleSpan(l.rule) : '') + (l.addon ? ' <span class="muted">(Zusatzprodukt)</span>' : '')) + '</td><td class="num">' + eur(l.prov) + '</td></tr>';
@@ -5907,7 +5934,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function viewRules() {
     var rules = B.data.rules;
     var h = provNav('settings');
-    h += '<div class="biz-top"><div><h1>Provisionsregeln</h1><p class="sub">Für jede Position gilt die erste passende Regel von oben, deren Zeitraum zum Unterschriftsdatum passt („gilt ab“ / „gilt bis“, leer = unbegrenzt). „Betrag“ ist bei monatlichen Positionen der Monatsbeitrag. Bei Verträgen mit dem Häkchen „Bestandskunde“ zählen nur die Regeln, die in der Spalte „Bestandskunde“ abgehakt sind.</p></div>' +
+    h += '<div class="biz-top"><div><h1>Provisionsregeln</h1><p class="sub">Für jede Position gilt die erste passende Regel von oben, deren Zeitraum zum Installationsdatum passt („gilt ab“ / „gilt bis“, leer = unbegrenzt; noch nicht installiert: geplanter Termin, sonst heute). „Betrag“ ist bei monatlichen Positionen der Monatsbeitrag. Bei Verträgen mit dem Häkchen „Bestandskunde“ zählen nur die Regeln, die in der Spalte „Bestandskunde“ abgehakt sind.</p></div>' +
       '<div class="biz-actions"><button type="button" class="btn" data-act="addrule">Regel hinzufügen</button><button type="button" class="btn" data-act="resetrules">Standard wiederherstellen</button></div></div>';
     h += '<div class="panel"><div class="tbl-wrap"><table class="tbl rules"><thead><tr><th>Bereich</th><th>Position enthält</th><th>Berechnung</th><th class="num">Wert</th><th>Gilt ab</th><th>Gilt bis</th><th class="ctr">Bestandskunde</th><th></th></tr></thead><tbody>';
     rules.forEach(function (r, i) {
@@ -5945,7 +5972,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         var p = prods.get(key);
         if (!p) { p = { it: it, n: 0, rules: [] }; prods.set(key, p); }
         p.n++;
-        var rr = ruleFor(it, c.signed);
+        var rr = ruleFor(it, ruleDate(c).t);
         if (p.rules.indexOf(rr) < 0) p.rules.push(rr);
       });
     });
@@ -6069,7 +6096,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     r.items.forEach(function (x) {
       var m = meta(x.c);
       if (!x.known && r.factor !== null) { m.factor = r.factor; pay.factorsSet.push(x.c.key); }
-      if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
+      if (!m.installed) { m.installed = true; m.installedAt = instGuess(x.c, '', when); m.instEst = true; delete m.plannedAt; pay.installedSet.push(x.c.key); }
       m.billed = true; m.billedAt = when; m.paymentId = pay.id;
       pay.contracts.push(x.c.key);
     });
@@ -6229,8 +6256,16 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       B.replacedManual = (B.replacedManual || 0) + 1;
     }
   }
+  // installation estimated from a payment: first subscription invoice minus one month, otherwise payment minus the usual delay
+  function instGuess(c, invIso, payMs) {
+    var d;
+    if (invIso) { d = new Date(invIso + 'T12:00:00'); d.setMonth(d.getMonth() - 1); }
+    else { d = new Date(payMs); d.setMonth(d.getMonth() - payLag()); }
+    return Math.min(payMs, Math.max(c.signed, d.getTime()));
+  }
   function applyMatch(pay, ls, items, factor, partial) {
     var day = pay.date || isoToday(), when = new Date(day + 'T12:00:00').getTime(), keys = items.map(function (x) { return x.c.key; });
+    var inv = ls.map(function (l) { return l.invDate; }).filter(Boolean).sort()[0] || '';
     ls.forEach(function (l) { l.matched = true; l.contracts = keys.slice(); l.partial = !!partial; delete l.suggest; delete l.ambiguous; });
     items.forEach(function (x) {
       var m = meta(x.c);
@@ -6240,7 +6275,14 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         pay.linkedSet = pay.linkedSet || []; pay.linkedSet.push(x.c.key);
       } else {
         if (!x.known && factor !== null && factor !== undefined) { m.factor = factor; m.factorFrom = pay.id; pay.factorsSet.push(x.c.key); }
-        if (!m.installed) { m.installed = true; m.installedAt = when; pay.installedSet.push(x.c.key); }
+        if (!m.installed) {
+          m.installed = true; m.installedAt = instGuess(x.c, inv, when); m.instEst = true; delete m.plannedAt; pay.installedSet.push(x.c.key);
+          // the installation date can switch the rules: keep the factor consistent with the money that came
+          if (items.length === 1 && pay.factorsSet.indexOf(x.c.key) >= 0) {
+            var k2 = calc(x.c), sum = ls.reduce(function (a, l) { return a + (l.prov || 0); }, 0);
+            if (k2.prov > 0 && Math.abs(k2.prov - x.k.prov) > 0.01) m.factor = Math.round(sum / k2.prov * 100) / 100;
+          }
+        }
         m.billed = true; m.billedAt = when;
       }
       m.paymentId = pay.id; pay.contracts.push(x.c.key);
@@ -6260,15 +6302,18 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     var target = round2(ls.reduce(function (a, l) { return a + (l.prov || 0); }, 0));
     if (target <= PAY_TOL) return false;
     var notAfter = ls.map(function (l) { return l.invDate || pay.stmt && pay.stmt.date || pay.date || ''; }).sort().pop();
-    var res = findCombos(target, pay.month, function (c) { return c.custNo === no && candOK(c, calc(c), mode, notAfter); }, mode === 'billed');
-    if (!res.results.length) return false;
-    var known = res.results.filter(function (r) { return !r.unknown; });
-    var best = known.length ? known[0] : res.results[0];
-    var sure = known.length ? known.length === 1 : (res.results.length === 1 && onGrid(best.factor));
-    if (mode === 'billed' && !known.length) sure = false;
-    if (!sure) { suggest(ls, pay, best.items, best.factor, false, res.results.length - 1); return false; }
-    applyMatch(pay, ls, best.items, best.factor, false);
-    return true;
+    MATCH_CTX = { inv: ls.map(function (l) { return l.invDate; }).filter(Boolean).sort()[0] || '', pay: new Date((pay.date || isoToday()) + 'T12:00:00').getTime() };
+    try {
+      var res = findCombos(target, pay.month, function (c) { return c.custNo === no && candOK(c, calc(c), mode, notAfter); }, mode === 'billed');
+      if (!res.results.length) return false;
+      var known = res.results.filter(function (r) { return !r.unknown; });
+      var best = known.length ? known[0] : res.results[0];
+      var sure = known.length ? known.length === 1 : (res.results.length === 1 && onGrid(best.factor));
+      if (mode === 'billed' && !known.length) sure = false;
+      if (!sure) { suggest(ls, pay, best.items, best.factor, false, res.results.length - 1); return false; }
+      applyMatch(pay, ls, best.items, best.factor, false);
+      return true;
+    } finally { MATCH_CTX = null; }
   }
   /* ---------- Rückbelastungen (v58): negative statement lines belong to a contract ----------
      'full' = contract cancelled (no longer counts for goals), 'part' = part of the commission taken back */
@@ -6420,7 +6465,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         if (!linked) {
           m.billed = false; m.billedAt = null;
           if ((pp.factorsSet || []).indexOf(key) >= 0) { m.factor = null; delete m.factorFrom; }
-          if ((pp.installedSet || []).indexOf(key) >= 0) { m.installed = false; m.installedAt = null; }
+          if ((pp.installedSet || []).indexOf(key) >= 0) { m.installed = false; m.installedAt = null; delete m.instEst; }
         }
         ['contracts', 'linkedSet', 'factorsSet', 'installedSet'].forEach(function (f) { if (Array.isArray(pp[f])) pp[f] = pp[f].filter(function (k) { return k !== key; }); });
       } else { m.billed = false; m.billedAt = null; }
@@ -6903,7 +6948,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (act === 'yearok') {
       var yk = b.dataset.key, yc0 = B.contracts.find(function (x) { return x.key === yk; }); if (!yc0) return;
       var ym0 = B.data.contracts[yk] = B.data.contracts[yk] || { factor: null, installed: false, billed: false, provOverride: null, note: '' };
-      ym0.yearOk = isoOf(yc0.signed); saveData(); renderBiz(); toast('Gemerkt: Unterschriftsdatum ' + fmtDate(yc0.signed) + ' stimmt.'); return;
+      var rd0 = calc(yc0).ruleAt; ym0.yearOk = rd0.src + ':' + isoOf(rd0.t); saveData(); renderBiz(); toast('Gemerkt: Datum ' + fmtDate(rd0.t) + ' stimmt.'); return;
     }
     if (act === 'dupok') { var dmap = settingsOf().dupOk = settingsOf().dupOk || {}; dmap[b.dataset.v] = Date.now(); saveData(); renderBiz(); toast('Gemerkt: zwei getrennte Verträge.'); return; }
     if (act === 'duphide') {
@@ -7216,7 +7261,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       if (t.value > isoToday()) {   // a date in the future is a planned installation
         m.installed = false; m.installedAt = null; m.plannedAt = new Date(t.value + 'T12:00:00').getTime();
         toast('Datum liegt in der Zukunft – als geplante Installation am ' + fmtDate(m.plannedAt) + ' eingetragen.', { ms: 5000 });
-      } else { m.installedAt = new Date(t.value + 'T12:00:00').getTime(); m.installed = true; delete m.plannedAt; }
+      } else { m.installedAt = new Date(t.value + 'T12:00:00').getTime(); m.installed = true; delete m.plannedAt; delete m.instEst; }
     } else if (f === 'plannedAt') {
       if (!t.value) delete m.plannedAt;
       else if (!/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { t.value = m.plannedAt ? isoOf(m.plannedAt) : ''; return; }
@@ -7224,7 +7269,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     } else if (f === 'existing') {
       m.existing = t.checked;
     } else if (f === 'installed' || f === 'billed') {
-      m[f] = t.checked; m[f + 'At'] = t.checked ? Date.now() : null;
+      m[f] = t.checked; m[f + 'At'] = t.checked ? Date.now() : null; if (f === 'installed') delete m.instEst;
       // ticked after a planned date that has passed: the planned day is the installation day
       if (f === 'installed' && t.checked && m.plannedAt) { if (m.plannedAt <= Date.now()) m.installedAt = m.plannedAt; delete m.plannedAt; }
       if (f === 'billed' && !t.checked) {
