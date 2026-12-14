@@ -753,7 +753,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
 </aside>
 <main>
   <div class="note" id="sampleNote" hidden>
-    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 59</span><span class="mono" id="offlineNote"></span></p>
+    <p><strong>Beispielvertrag zum Ausprobieren.</strong> Tippe auf ein gelbes Fähnchen zum Unterschreiben oder auf ein blau umrandetes Feld zum Ausfüllen. Eigene Felder legst du mit „Hinzufügen“ an, dein eigenes PDF öffnest du mit „PDF öffnen“. <span class="mono" style="color: var(--muted)">Version 60</span><span class="mono" id="offlineNote"></span></p>
   </div>
   <div class="empty" id="empty" hidden>
     <h2>Kein Dokument geöffnet</h2>
@@ -900,6 +900,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function docOf(p) { return S.docs.find(function (d) { return d.id === p.docId; }); }
   function pageOf(z) { return S.pages.find(function (p) { return p.id === z.pageId; }); }
+  // the offer from the list (also when the customer's signed page was opened first), otherwise the first PDF
+  function mainDoc() {
+    var used = docsInUse();
+    if (used.length < 2) return used[0];
+    return (F.current && used.find(function (d) { return d.name === F.current.name; })) ||
+      used.find(function (d) { return (F.entries || []).some(function (e) { return e.name === d.name; }); }) || used[0];
+  }
   function docsInUse() { return S.docs.filter(function (d) { return S.pages.some(function (p) { return p.docId === d.id; }); }); }
 
 
@@ -959,8 +966,9 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     if (!files.length) { toast('Bitte eine PDF-Datei auswählen.'); return; }
     setView('pages');
     busy(true, files.length > 1 ? files.length + ' PDFs werden geöffnet …' : 'PDF wird geöffnet …');
-    if (S.isSample || !S.pages.length || (opts && opts.replace)) resetAll();
-    if (!(opts && opts.fromShelf)) { F.current = null; markCurrent(); }
+    var replacing = S.isSample || !S.pages.length || (opts && opts.replace);
+    if (replacing) resetAll();
+    if (replacing && !(opts && opts.fromShelf)) { F.current = null; markCurrent(); }
     var before = S.zones.length, added = 0, failed = [];
     for (var i = 0; i < files.length; i++) {
       try {
@@ -2609,12 +2617,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return out.save();
   }
 
-  function outName() {
-    var used = docsInUse();
-    var base = used.length ? used[0].name.replace(/\.pdf$/i, '') : 'Dokument';
+  // toSigned: the PDF goes to the folder of signed contracts (PC). A merged PDF there is the offer plus the page the
+  // customer signed, so it is named like a signed offer: the offer counts as signed and no second contract appears.
+  function outName(toSigned) {
+    var used = docsInUse(), main = mainDoc();
+    var base = main ? main.name.replace(/\.pdf$/i, '') : 'Dokument';
     base = base.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Dokument';
-    if (used.length > 1) base += '_zusammengefuegt';
-    if (S.zones.some(function (z) { return z.sig; })) base += '_unterschrieben';
+    var sig = S.zones.some(function (z) { return z.sig; });
+    if (used.length > 1 && !(toSigned && !S.edits.length)) base += '_zusammengefuegt';
+    if (sig || (toSigned && used.length > 1 && !S.edits.length)) base += '_unterschrieben';
     else if (S.edits.length) base += '_geaendert';
     var d = new Date();
     return base + '_' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.pdf';
@@ -2681,7 +2692,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
   /* customer copy: guess and remember the customer's mail address */
   var OWN_MAIL = /(@(taifun-software\.de|oneqrew\.(com|de))$)|^(datenschutz|privacy|noreply|no-reply)@/i;
   function docKey() {
-    var d = docsInUse()[0];
+    var d = mainDoc();
     return d ? d.name.replace(/\.pdf$/i, '').replace(/_(unterschrieben|geaendert|zusammengefuegt).*$/i, '').trim().toLowerCase() : '';
   }
   function mailStore(k, v) {
@@ -2709,7 +2720,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     return seen[0] || '';
   }
   function copyMailText() {
-    var d = docsInUse()[0], nm = d ? d.name.replace(/\.pdf$/i, '').replace(/_(unterschrieben|geaendert|zusammengefuegt).*$/i, '') : 'Vertrag';
+    var d = mainDoc(), nm = d ? d.name.replace(/\.pdf$/i, '').replace(/_(unterschrieben|geaendert|zusammengefuegt).*$/i, '') : 'Vertrag';
     return {
       subject: 'Ihr unterschriebener Vertrag – ' + nm,
       body: 'Guten Tag,\n\nanbei erhalten Sie Ihren unterschriebenen Vertrag als PDF für Ihre Unterlagen.\n\nMit freundlichen Grüßen'
@@ -2836,12 +2847,13 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       return;
     }
     busy(false);
-    var name = outName();
+    var name = outName(false);
     if (S.editsCovered) toast('Hinweis: Bei ' + S.editsCovered + (S.editsCovered === 1 ? ' Änderung' : ' Änderungen') + ' konnte der alte Text nur überdeckt werden. Er ist unsichtbar, aber beim Kopieren noch auffindbar.', { ms: 7000 });
     if (F.state === 'ready') {
       try {
         var signedNow = S.zones.some(function (z) { return z.sig; });
         var target = !signedNow && S.edits.length ? F.inDir : F.outDir;
+        name = outName(target === F.outDir);
         if (!(await perm(target, true))) throw new Error('kein Zugriff auf den Ordner');
         var saved = await saveToFolder(bytes, name, target);
         S.unsaved = false; clearDraft();
@@ -3942,11 +3954,15 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
       }
       migrateKeys(list);
       await resolveLinks(list);
+      foldScans(list);
       list.sort(function (a, b) { return (b.signed - a.signed) || (b.file.mtime - a.file.mtime); });
       var byKey = new Map();
       list.forEach(function (c) {
-        if (!byKey.has(c.key)) { c.olderFiles = []; byKey.set(c.key, c); }
-        else { var k0 = byKey.get(c.key); k0.older++; k0.olderFiles.push(c.file); }
+        if (!byKey.has(c.key)) { c.olderFiles = []; c.foldedFiles = []; byKey.set(c.key, c); return; }
+        var k0 = byKey.get(c.key);
+        if (k0.folded && !c.folded) { c.olderFiles = k0.olderFiles; c.foldedFiles = k0.foldedFiles; c.older = k0.older; byKey.set(c.key, c); var t0 = k0; k0 = c; c = t0; }   // the merged PDF is the contract, not the scan
+        if (c.folded) { k0.foldedFiles.push(c.file); if (c.signed < k0.signed) { k0.signed = k0.detSigned = c.signed; k0.signedSrc = k0.detSignedSrc = c.signedSrc; } }
+        else { k0.older++; k0.olderFiles.push(c.file); }
       });
       var allC = Array.from(byKey.values());
       B.contracts = allC.filter(function (c) { return !(B.data.contracts[c.key] || {}).ignore; });
@@ -3965,6 +3981,47 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     renderCustomers(); if (S.view === 'biz') renderBiz();
     checkStatements();
     setTimeout(ocrRun, 1200);
+  }
+  /* A customer often sends back only the signed page. If that scan is in the folder and the offer merged with that
+     page is saved too, both are the same contract: the scan is folded into the merged PDF (same offer number via the
+     scan's link or its text recognition). Factor, status, notes and payment links of the scan move to the contract;
+     the scan keeps only a note (foldedInto). If the merged PDF disappears again, everything moves back. */
+  var SCAN_OWN = ['dataFrom', 'linkBy', 'ocr', 'noAutoLink'];
+  function emptyVal(v) { return v === undefined || v === null || v === false || v === ''; }
+  function foldScans(list) {
+    var C = B.data.contracts, byOffer = {}, changed = 0;
+    list.forEach(function (c) { if (c.key.indexOf('A:') === 0) byOffer[c.offerNo] = true; });
+    list.forEach(function (s) {
+      if (s.key.indexOf('A:') === 0) return;
+      var m = C[s.key] || {}, no = null;
+      if (m.foldedInto && byOffer[m.foldedInto.slice(2)]) no = m.foldedInto.slice(2);
+      else if (s.linked && s.offerNo && byOffer[s.offerNo]) no = s.offerNo;
+      else if (!s.linked && !m.noAutoLink && m.ocr && (m.ocr.nos || []).length) {
+        var hit = m.ocr.nos.filter(function (n, i, a) { return byOffer[n] && a.indexOf(n) === i; });
+        if (hit.length === 1) no = hit[0];
+      }
+      if (!no) {
+        if (m.foldedInto && C[m.foldedInto] && !list.some(function (c) { return c.key === m.foldedInto; })) {   // merged PDF gone: move back
+          var back = Object.assign({}, C[m.foldedInto]); SCAN_OWN.forEach(function (f) { if (m[f] !== undefined) back[f] = m[f]; });
+          C[s.key] = back; delete C[m.foldedInto]; renameKeyRefs(m.foldedInto, s.key); changed++;
+        }
+        return;
+      }
+      var tKey = 'A:' + no;
+      if (m.foldedInto !== tKey) {
+        var keep = {}, data = Object.assign({}, m);
+        SCAN_OWN.forEach(function (f) { if (m[f] !== undefined) keep[f] = m[f]; delete data[f]; });
+        delete data.foldedInto; delete data.ignore; delete data.ignoreWhy;
+        var t = C[tKey];
+        if (!t) C[tKey] = data;
+        else Object.keys(data).forEach(function (f) { if (emptyVal(t[f]) && !emptyVal(data[f])) t[f] = data[f]; });
+        keep.foldedInto = tKey; C[s.key] = keep;
+        renameKeyRefs(s.key, tKey); changed++;
+      }
+      s.folded = true; s.foldKey = s.key; s.key = tKey;
+    });
+    if (changed) saveData();
+    return changed;
   }
   /* contracts saved under their file name (offer number not recognised back then) keep factor,
      status, notes and payment links once their offer number is recognised */
@@ -5480,6 +5537,7 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
     B.contracts.forEach(function (c) {
       rows.push({ f: c.file, c: c, state: 'ok' });
       (c.olderFiles || []).forEach(function (f) { rows.push({ f: f, c: c, state: 'merged' }); });
+      (c.foldedFiles || []).forEach(function (f) { rows.push({ f: f, c: c, state: 'folded' }); });
     });
     (B.ignored || []).forEach(function (c) { rows.push({ f: c.file, c: c, state: 'ignored' }); });
     rows.sort(function (a, b) { return ((a.f.path || '') + '/' + a.f.name).localeCompare((b.f.path || '') + '/' + b.f.name, 'de'); });
@@ -5495,10 +5553,11 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
         '<td class="wrap"><button type="button" class="linkish" data-go="contract:' + esc(c.key) + '">' + esc(label) + '</button> <span class="muted">' + esc(c.custLabel || c.custName || '') + '</span></td>' +
         '<td>' + (r.state === 'ok' ? '<span class="pill okp">Vertrag</span>' + (c.parsed.error ? ' <span class="pill warn">Fehler beim Lesen</span>' : '')
           : r.state === 'ignored' ? '<span class="pill">ausgeblendet, ' + esc((B.data.contracts[c.key] || {}).ignoreWhy || 'kein Vertrag') + '</span> <button type="button" class="linkish small" data-act="unignore" data-key="' + esc(c.key) + '">wieder einblenden</button>'
+          : r.state === 'folded' ? '<span class="pill">Scan der unterschriebenen Seite, steckt in ' + esc(c.file.name) + '</span>'
           : '<span class="pill">ältere Fassung, zusammengefasst</span>') + '</td></tr>';
     });
     h += '</tbody></table></div></div>';
-    h += '<p class="sub">Mehrere PDFs mit derselben Angebotsnummer zählt die App als einen Vertrag, die neueste Datei gilt. Fehlt eine Datei ganz, liegt sie meist außerhalb dieses Ordners oder ist in OneDrive noch nicht auf diesen Rechner synchronisiert.</p>';
+    h += '<p class="sub">Mehrere PDFs mit derselben Angebotsnummer zählt die App als einen Vertrag, die neueste Datei gilt. Ein Scan der unterschriebenen Seite, der zu einem zusammengefügten PDF (Angebot + unterschriebene Seite) gehört, zählt ebenfalls nicht extra. Fehlt eine Datei ganz, liegt sie meist außerhalb dieses Ordners oder ist in OneDrive noch nicht auf diesen Rechner synchronisiert.</p>';
     return h;
   }
 
